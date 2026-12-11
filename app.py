@@ -350,6 +350,6 @@ if st.session_state.paper_history:
     st.dataframe(
         pd.DataFrame(st.session_state.paper_history),
         use_container_width=True
-    
+    ) 
 else:
     st.info("Brak zakończonych transakcji.")

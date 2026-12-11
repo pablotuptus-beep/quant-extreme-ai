@@ -4,11 +4,16 @@ import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from quant_engine import fetch_klines, build_horizon_returns, fit_evt_tails, generate_hybrid_signal, calculate_indicators
 
 
 st.set_page_config(page_title="QUANT EXTREME AI", page_icon="₿", layout="wide")
 st_autorefresh(interval=10000, key="btc_refresh")
+st.caption(
+    "🕒 CZAS: " +
+    datetime.now(ZoneInfo("Europe/Berlin")).strftime("%H:%M:%S")
+)
 if "cash" not in st.session_state:
     st.session_state.cash = 100.0
 if "pnl" not in st.session_state:

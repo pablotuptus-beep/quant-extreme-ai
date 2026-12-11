@@ -193,3 +193,66 @@ def calculate_indicators(df):
     )
 
     return data
+
+def generate_hybrid_signal(df, evt_model):
+    data = calculate_indicators(df)
+
+    if len(data) < 60:
+        return {
+            "signal": "WAIT",
+            "reason": "Insufficient data"
+        }
+
+    last = data.iloc[-1]
+
+    required = [
+        "ema_9", "ema_21", "ema_50",
+        "rsi", "macd", "macd_signal"
+    ]
+
+    if last[required].isna().any():
+        return {
+            "signal": "WAIT",
+            "reason": "Indicators not ready"
+        }
+
+    bullish = (
+        last["ema_9"] > last["ema_21"] >
+        last["ema_50"]
+        and last["rsi"] > 50
+        and last["macd"] > last["macd_signal"]
+    )
+
+    bearish = (
+        last["ema_9"] < last["ema_21"] <
+        last["ema_50"]
+        and last["rsi"] < 50
+        and last["macd"] < last["macd_signal"]
+    )
+
+    upper_ok = evt_model["upper_gpd"]["ok"]
+    lower_ok = evt_model["lower_gpd"]["ok"]
+
+    if not upper_ok or not lower_ok:
+        signal = "WAIT"
+        reason = "EVT model not reliable enough"
+    elif bullish:
+        signal = "LONG"
+        reason = "Bullish technical alignment"
+    elif bearish:
+        signal = "SHORT"
+        reason = "Bearish technical alignment"
+    else:
+        signal = "WAIT"
+        reason = "No clear market direction"
+
+    return {
+        "signal": signal,
+        "reason": reason,
+        "rsi": float(last["rsi"]),
+        "price": float(last["close"]),
+        "ema_9": float(last["ema_9"]),
+        "ema_21": float(last["ema_21"]),
+        "ema_50": float(last["ema_50"]),
+        "evt_valid": bool(upper_ok and lower_ok)
+    }

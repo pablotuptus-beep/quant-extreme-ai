@@ -24,7 +24,7 @@ with st.sidebar:
     st.header("Ustawienia")
     st.metric("Kapitał wirtualny", f"{st.session_state.cash:,.2f} €")
     st.caption("Kapitał testowy — nie są to prawdziwe środki.")
-    risk_pct c= st.number_input(
+    risk_pct = st.number_input(
         "Ryzyko na transakcję (%)",
         min_value=0.1,
         max_value=2.0,

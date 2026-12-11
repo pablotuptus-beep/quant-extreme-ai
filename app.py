@@ -3,7 +3,12 @@ import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 from datetime import datetime, timezone
-from quant_engine import fetch_klines, build_horizon_returns, fit_evt_tails
+from quant_engine import (
+    fetch_klines,
+    build_horizon_returns,
+    fit_evt_tails,
+    generate_hybrid_signal
+)
 
 st.set_page_config(page_title="QUANT EXTREME AI", page_icon="₿", layout="wide")
 
@@ -40,7 +45,28 @@ df = st.session_state.data.copy()
 price = float(df["close"].iloc[-1])
 returns = build_horizon_returns(df, horizon)
 model = fit_evt_tails(returns, quantile=quantile)
+hybrid = generate_hybrid_signal(df, model)
 
+st.subheader("QUANT EXTREME AI – HYBRID SIGNAL")
+
+signal = hybrid["signal"]
+
+if signal == "LONG":
+    st.success("SYGNAŁ LONG")
+elif signal == "SHORT":
+    st.error("SYGNAŁ SHORT")
+else:
+    st.warning("WAIT – BRAK POTWIERDZENIA")
+
+st.write("Powód:", hybrid["reason"])
+
+if "price" in hybrid:
+    st.metric("Cena sygnału", f"${hybrid['price']:,.2f}")
+
+if "rsi" in hybrid:
+    st.metric("RSI", f"{hybrid['rsi']:.2f}")
+
+st.caption("Tryb badawczy – bez prawdziwych zleceń.")
 c1, c2, c3 = st.columns(3)
 c1.metric("BTC/USDT – ostatnia cena", f"${price:,.2f}")
 c2.metric("Kapitał paper", f"{st.session_state.cash:,.2f} €")

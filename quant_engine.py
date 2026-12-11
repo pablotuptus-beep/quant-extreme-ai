@@ -5,20 +5,76 @@ from scipy.stats import genpareto
 
 BINANCE_KLINES_URL = "https://api.binance.com/api/v3/klines"
 
-def fetch_klines(symbol="BTCUSDT", interval="1m", limit=1000):
-    params = {"symbol": symbol, "interval": interval, "limit": limit}
-    response = requests.get(BINANCE_KLINES_URL, params=params, timeout=15)
+
+KRAKEN_OHLC_URL = "https://api.kraken.com/0/public/OHLC"
+
+
+def fetch_klines(symbol="BTCUSDT", interval="1m", limit=720):
+    pair_map = {
+        "BTCUSDT": "XBTUSD",
+        "BTCUSD": "XBTUSD"
+    }
+
+    interval_map = {
+        "1m": 1,
+        "5m": 5,
+        "15m": 15,
+        "30m": 30,
+        "1h": 60,
+        "4h": 240,
+        "1d": 1440
+    }
+
+    if symbol not in pair_map:
+        raise ValueError("Unsupported trading pair")
+
+    if interval not in interval_map:
+        raise ValueError("Unsupported interval")
+
+    response = requests.get(
+        KRAKEN_OHLC_URL,
+        params={
+            "pair": pair_map[symbol],
+            "interval": interval_map[interval]
+        },
+        timeout=20
+    )
     response.raise_for_status()
-    rows = response.json()
-    if not rows:
-        raise ValueError("Exchange returned no candles")
-    columns = ["open_time","open","high","low","close","volume","close_time",
-               "quote_volume","trades","taker_buy_base","taker_buy_quote","ignore"]
-    df = pd.DataFrame(rows, columns=columns)
-    for col in ["open","high","low","close","volume"]:
+
+    payload = response.json()
+
+    if payload.get("error"):
+        raise ValueError(str(payload["error"]))
+
+    result = payload["result"]
+    pair_key = next(
+        (key for key in result if key != "last"),
+        None
+    )
+
+    if pair_key is None:
+        raise ValueError("No market data returned")
+
+    columns = [
+        "open_time", "open", "high", "low",
+        "close", "vwap", "volume", "trades"
+    ]
+
+    df = pd.DataFrame(result[pair_key], columns=columns)
+
+    for col in ["open", "high", "low", "close", "volume"]:
         df[col] = pd.to_numeric(df[col], errors="raise")
-    df["open_time"] = pd.to_datetime(df["open_time"], unit="ms", utc=True)
-    return df[["open_time","open","high","low","close","volume"]]
+
+    df["open_time"] = pd.to_datetime(
+        pd.to_numeric(df["open_time"]),
+        unit="s",
+        utc=True
+    )
+
+    return df[
+        ["open_time", "open", "high", "low", "close", "volume"]
+    ].tail(min(limit, 720)).reset_index(drop=True)
+
 
 def build_horizon_returns(candles, horizon_minutes=5):
     close = candles["close"].astype(float)
@@ -35,6 +91,7 @@ def _fit_one_tail(exceedances):
         return {"ok": False, "reason": "Unstable fit", "n": int(len(x))}
     return {"ok": True, "shape_xi": float(shape), "scale_beta": float(scale),
             "n_exceedances": int(len(x))}
+
 
 def fit_evt_tails(returns, quantile=0.95):
     r = pd.Series(returns).dropna().astype(float)

@@ -4,7 +4,7 @@ import numpy as np
 import plotly.graph_objects as go
 from datetime import datetime, timezone
 from quant_engine import fetch_klines, build_horizon_returns, fit_evt_tails, generate_hybrid_signal, calculate_indicators
-)
+
 
 st.set_page_config(page_title="QUANT EXTREME AI", page_icon="₿", layout="wide")
 

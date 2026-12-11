@@ -8,7 +8,7 @@ from quant_engine import fetch_klines, build_horizon_returns, fit_evt_tails
 st.set_page_config(page_title="QUANT EXTREME AI", page_icon="₿", layout="wide")
 
 if "cash" not in st.session_state:
-    st.session_state.cash = 1000.0
+    st.session_state.cash = 100.0
 if "pnl" not in st.session_state:
     st.session_state.pnl = 0.0
 

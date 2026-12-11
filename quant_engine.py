@@ -254,5 +254,7 @@ def generate_hybrid_signal(df, evt_model):
         "ema_9": float(last["ema_9"]),
         "ema_21": float(last["ema_21"]),
         "ema_50": float(last["ema_50"]),
-        "evt_valid": bool(upper_ok and lower_ok)
+"atr": float(last["atr"]),
+"atr_pct": float(last["atr_pct"]),
+"evt_valid": bool(upper_ok and lower_ok),
     }

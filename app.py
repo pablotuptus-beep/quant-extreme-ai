@@ -179,10 +179,9 @@ st.caption("Ostatnia aktualizacja: " + datetime.now(timezone.utc).strftime("%Y-%
 
 if "paper_position" not in st.session_state:
     st.session_state.paper_position = None
-
 if "paper_history" not in st.session_state:
-    if "paper_history" not in st.session_state:
     st.session_state.paper_history = []
+
 
 paper_signal = generate_hybrid_signal(df, model)
 paper_price = float(df["close"].iloc[-1])

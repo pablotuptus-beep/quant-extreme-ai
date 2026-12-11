@@ -1,4 +1,5 @@
 import streamlit as st
+from streamlit_autorefresh import st_autorefresh
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
@@ -7,7 +8,7 @@ from quant_engine import fetch_klines, build_horizon_returns, fit_evt_tails, gen
 
 
 st.set_page_config(page_title="QUANT EXTREME AI", page_icon="₿", layout="wide")
-
+st_autorefresh(interval=10000, key="btc_refresh")
 if "cash" not in st.session_state:
     st.session_state.cash = 100.0
 if "pnl" not in st.session_state:

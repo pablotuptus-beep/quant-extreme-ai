@@ -3,11 +3,7 @@ import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 from datetime import datetime, timezone
-from quant_engine import (
-    fetch_klines,
-    build_horizon_returns,
-    fit_evt_tails,
-    generate_hybrid_signal
+from quant_engine import fetch_klines, build_horizon_returns, fit_evt_tails, generate_hybrid_signal, calculate_indicators
 )
 
 st.set_page_config(page_title="QUANT EXTREME AI", page_icon="₿", layout="wide")
@@ -177,3 +173,183 @@ st.warning(
     "Brak sygnałów LONG/SHORT i brak składania zleceń."
 )
 st.caption("Ostatnia aktualizacja: " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"))
+# =====================================
+# PAPER TRADING ENGINE
+# =====================================
+
+if "paper_position" not in st.session_state:
+    st.session_state.paper_position = None
+
+if "paper_history" not in st.session_state:
+    st.session_state.paper_history = []
+
+paper_signal = generate_hybrid_signal(df, model)
+paper_price = float(df["close"].iloc[-1])
+
+paper_atr = float(
+    calculate_indicators(df)["atr"].iloc[-1]
+)
+
+leverage = 1.0
+risk_amount = st.session_state.cash * (risk_pct / 100)
+
+st.divider()
+st.header("PAPER TRADING ENGINE")
+
+st.metric("Ryzyko na transakcję", f"{risk_amount:.2f} €")
+st.metric("Dźwignia", "1x")
+
+position = st.session_state.paper_position
+
+# AUTOMATYCZNE SPRAWDZANIE STOP LOSS / TAKE PROFIT
+
+if position is not None:
+
+    direction = position["direction"]
+
+    hit_sl = (
+        paper_price <= position["stop"]
+        if direction == "LONG"
+        else paper_price >= position["stop"]
+    )
+
+    hit_tp = (
+        paper_price >= position["target"]
+        if direction == "LONG"
+        else paper_price <= position["target"]
+    )
+
+    if hit_sl or hit_tp:
+
+        exit_price = paper_price
+
+        sign = 1 if direction == "LONG" else -1
+
+        pnl = (
+            position["notional"]
+            * sign
+            * (exit_price - position["entry"])
+            / position["entry"]
+        )
+
+        st.session_state.cash += pnl
+        st.session_state.pnl += pnl
+
+        st.session_state.paper_history.append({
+            "Kierunek": direction,
+            "Wejście": position["entry"],
+            "Wyjście": exit_price,
+            "Wynik EUR": round(pnl, 2),
+            "Powód": "TAKE PROFIT" if hit_tp else "STOP LOSS"
+        })
+
+        st.session_state.paper_position = None
+
+        st.warning("Pozycja zamknięta automatycznie.")
+        st.rerun()
+
+# OTWIERANIE POZYCJI
+
+st.write("Sygnał modelu:", paper_signal["signal"])
+
+if st.session_state.paper_position is None:
+
+    if paper_signal["signal"] in ["LONG", "SHORT"]:
+
+        if st.button("OTWÓRZ POZYCJĘ PAPER", type="primary"):
+
+            if paper_atr > 0 and risk_amount > 0:
+
+                stop_distance = max(
+                    paper_atr,
+                    paper_price * 0.001
+                )
+
+                stop_pct = stop_distance / paper_price
+
+                notional = min(
+                    st.session_state.cash * leverage,
+                    risk_amount / stop_pct
+                )
+
+                direction = paper_signal["signal"]
+
+                sign = 1 if direction == "LONG" else -1
+
+                st.session_state.paper_position = {
+                    "direction": direction,
+                    "entry": paper_price,
+                    "stop": paper_price - sign * stop_distance,
+                    "target": paper_price + sign * stop_distance * 2,
+                    "notional": notional
+                }
+
+                st.rerun()
+
+    else:
+        st.info("WAIT — brak potwierdzonego wejścia.")
+
+# AKTUALNA POZYCJA
+
+position = st.session_state.paper_position
+
+if position is not None:
+
+    st.subheader("Aktywna pozycja")
+
+    st.write("Kierunek:", position["direction"])
+    st.write("Cena wejścia:", position["entry"])
+    st.write("Stop Loss:", position["stop"])
+    st.write("Take Profit:", position["target"])
+    st.write("Wartość pozycji:", f"{position['notional']:.2f} €")
+
+    sign = 1 if position["direction"] == "LONG" else -1
+
+    unrealized = (
+        position["notional"]
+        * sign
+        * (paper_price - position["entry"])
+        / position["entry"]
+    )
+
+    st.metric("Wynik otwartej pozycji", f"{unrealized:+.2f} €")
+
+    if st.button("ZAMKNIJ POZYCJĘ PAPER"):
+
+        pnl = unrealized
+
+        st.session_state.cash += pnl
+        st.session_state.pnl += pnl
+
+        st.session_state.paper_history.append({
+            "Kierunek": position["direction"],
+            "Wejście": position["entry"],
+            "Wyjście": paper_price,
+            "Wynik EUR": round(pnl, 2),
+            "Powód": "MANUAL"
+        })
+
+        st.session_state.paper_position = None
+        st.rerun()
+
+# HISTORIA
+
+st.subheader("Historia transakcji")
+
+st.metric(
+    "Kapitał wirtualny",
+    f"{st.session_state.cash:.2f} €"
+)
+
+st.metric(
+    "Łączny wynik",
+    f"{st.session_state.pnl:+.2f} €"
+)
+
+if st.session_state.paper_history:
+    st.dataframe(
+        pd.DataFrame(st.session_state.paper_history),
+        use_container_width=True
+    )
+else:
+    st.info("Brak zakończonych transakcji.")

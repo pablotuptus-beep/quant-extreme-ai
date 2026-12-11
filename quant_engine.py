@@ -109,3 +109,87 @@ def fit_evt_tails(returns, quantile=0.95):
         "upper_gpd": _fit_one_tail(upper_exc),
         "lower_gpd": _fit_one_tail(lower_exc),
     }
+
+def calculate_indicators(df):
+    """
+    Technical indicators for BTC/USDT.
+    No external TA library required.
+    """
+    data = df.copy()
+
+    close = data["close"].astype(float)
+    high = data["high"].astype(float)
+    low = data["low"].astype(float)
+
+    # EMA
+    data["ema_9"] = close.ewm(
+        span=9, adjust=False
+    ).mean()
+
+    data["ema_21"] = close.ewm(
+        span=21, adjust=False
+    ).mean()
+
+    data["ema_50"] = close.ewm(
+        span=50, adjust=False
+    ).mean()
+
+    # RSI
+    delta = close.diff()
+
+    gain = delta.clip(lower=0)
+    loss = -delta.clip(upper=0)
+
+    avg_gain = gain.ewm(
+        alpha=1/14, adjust=False, min_periods=14
+    ).mean()
+
+    avg_loss = loss.ewm(
+        alpha=1/14, adjust=False, min_periods=14
+    ).mean()
+
+    rs = avg_gain / avg_loss.replace(0, np.nan)
+
+    data["rsi"] = 100 - (100 / (1 + rs))
+
+    data.loc[
+        (avg_loss == 0) & (avg_gain > 0), "rsi"
+    ] = 100
+
+    data.loc[
+        (avg_gain == 0) & (avg_loss > 0), "rsi"
+    ] = 0
+
+    # MACD
+    ema12 = close.ewm(
+        span=12, adjust=False
+    ).mean()
+
+    ema26 = close.ewm(
+        span=26, adjust=False
+    ).mean()
+
+    data["macd"] = ema12 - ema26
+
+    data["macd_signal"] = data["macd"].ewm(
+        span=9, adjust=False
+    ).mean()
+
+    # ATR
+    previous_close = close.shift(1)
+
+    tr = pd.concat([
+        high - low,
+        (high - previous_close).abs(),
+        (low - previous_close).abs()
+    ], axis=1).max(axis=1)
+
+    data["atr"] = tr.ewm(
+        alpha=1/14, adjust=False, min_periods=14
+    ).mean()
+
+    data["atr_pct"] = (
+        data["atr"] / close * 100
+    )
+
+    return data

@@ -46,11 +46,76 @@ c1.metric("BTC/USDT – ostatnia cena", f"${price:,.2f}")
 c2.metric("Kapitał paper", f"{st.session_state.cash:,.2f} €")
 c3.metric("Wynik paper", f"{st.session_state.pnl:+,.2f} €")
 
-st.subheader("Wykres BTC")
-fig = go.Figure()
-fig.add_trace(go.Scatter(x=df["open_time"], y=df["close"], mode="lines", name="BTC/USDT"))
-fig.update_layout(height=360, margin=dict(l=10, r=10, t=20, b=10), xaxis_title="Czas", yaxis_title="Cena (USDT)")
-st.plotly_chart(fig, use_container_width=True)
+st.subheader("Wykres BTC – świece 1 min")
+
+# Przygotowanie danych
+chart_df = df.copy()
+
+chart_df["open_time"] = pd.to_datetime(
+    chart_df["open_time"], utc=True, errors="coerce"
+)
+
+for col in ["open", "high", "low", "close"]:
+    chart_df[col] = pd.to_numeric(
+        chart_df[col], errors="coerce"
+    )
+
+chart_df = (
+    chart_df.dropna(subset=[
+        "open_time", "open", "high", "low", "close"
+    ])
+    .sort_values("open_time")
+    .drop_duplicates(subset=["open_time"])
+    .reset_index(drop=True)
+)
+
+if len(chart_df) < 2:
+    st.error("Za mało danych do narysowania wykresu.")
+else:
+    fig = go.Figure()
+
+    fig.add_trace(go.Candlestick(
+        x=chart_df["open_time"],
+        open=chart_df["open"],
+        high=chart_df["high"],
+        low=chart_df["low"],
+        close=chart_df["close"],
+        name="BTC/USDT"
+    ))
+
+    fig.update_layout(
+        template="plotly_dark",
+        height=500,
+        margin=dict(l=10, r=10, t=30, b=10),
+        xaxis_title="Czas",
+        yaxis_title="Cena (USDT)",
+        xaxis_rangeslider_visible=False,
+        showlegend=False
+    )
+
+    fig.update_xaxes(
+        type="date",
+        showgrid=True
+    )
+
+    fig.update_yaxes(
+        autorange=True,
+        fixedrange=False
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={"displayModeBar": True, "scrollZoom": True}
+    )
+
+    st.caption(
+        f"Liczba świec: {len(chart_df)} | "
+        f"Od: {chart_df['open_time'].iloc[0]} | "
+        f"Do: {chart_df['open_time'].iloc[-1]}"
+    )
+
+
 
 st.subheader("Silnik ekstremów EVT / GPD")
 left, right = st.columns(2)

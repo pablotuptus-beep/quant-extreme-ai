@@ -1,0 +1,75 @@
+import streamlit as st
+import pandas as pd
+import numpy as np
+import plotly.graph_objects as go
+from datetime import datetime, timezone
+from quant_engine import fetch_klines, build_horizon_returns, fit_evt_tails
+
+st.set_page_config(page_title="QUANT EXTREME AI", page_icon="₿", layout="wide")
+
+if "cash" not in st.session_state:
+    st.session_state.cash = 1000.0
+if "pnl" not in st.session_state:
+    st.session_state.pnl = 0.0
+
+st.title("₿ QUANT EXTREME AI")
+st.caption("BTC/USDT • PAPER RESEARCH MODE • No real orders")
+
+with st.sidebar:
+    st.header("Ustawienia")
+    st.metric("Kapitał wirtualny", f"{st.session_state.cash:,.2f} €")
+    st.caption("Kapitał testowy — nie są to prawdziwe środki.")
+    horizon = st.selectbox("Horyzont zwrotu", [5, 10, 15], index=0)
+    quantile = st.select_slider("Próg EVT", options=[0.90, 0.95, 0.975, 0.99], value=0.95)
+    refresh = st.button("Pobierz najnowsze dane", type="primary")
+
+if "data" not in st.session_state or refresh:
+    with st.spinner("Pobieram publiczne dane BTC/USDT…"):
+        try:
+            st.session_state.data = fetch_klines("BTCUSDT", "1m", 1000)
+            st.session_state.error = None
+        except Exception as e:
+            st.session_state.error = str(e)
+
+if st.session_state.get("error"):
+    st.error("Nie udało się pobrać danych: " + st.session_state.error)
+    st.info("Sprawdź połączenie internetowe i spróbuj ponownie.")
+    st.stop()
+
+df = st.session_state.data.copy()
+price = float(df["close"].iloc[-1])
+returns = build_horizon_returns(df, horizon)
+model = fit_evt_tails(returns, quantile=quantile)
+
+c1, c2, c3 = st.columns(3)
+c1.metric("BTC/USDT – ostatnia cena", f"${price:,.2f}")
+c2.metric("Kapitał paper", f"{st.session_state.cash:,.2f} €")
+c3.metric("Wynik paper", f"{st.session_state.pnl:+,.2f} €")
+
+st.subheader("Wykres BTC")
+fig = go.Figure()
+fig.add_trace(go.Scatter(x=df["open_time"], y=df["close"], mode="lines", name="BTC/USDT"))
+fig.update_layout(height=360, margin=dict(l=10, r=10, t=20, b=10), xaxis_title="Czas", yaxis_title="Cena (USDT)")
+st.plotly_chart(fig, use_container_width=True)
+
+st.subheader("Silnik ekstremów EVT / GPD")
+left, right = st.columns(2)
+with left:
+    st.markdown("**Ogon wzrostowy**")
+    st.write(f"Próg: {model['upper_threshold']*100:.4f}%")
+    st.json(model["upper_gpd"])
+with right:
+    st.markdown("**Ogon spadkowy**")
+    st.write(f"Próg: {-model['lower_loss_threshold']*100:.4f}%")
+    st.json(model["lower_gpd"])
+
+st.subheader("Diagnostyka")
+st.write(f"Liczba obserwacji: {model['sample_size']}")
+st.write(f"Ostatni zwrot {horizon} min: {returns.iloc[-1]*100:+.4f}%")
+st.write(f"Próg kwantylowy: {quantile:.1%}")
+st.warning(
+    "To jest dashboard badawczy, nie gotowy system transakcyjny. "
+    "Dopasowanie EVT nie oznacza samo w sobie przewagi ani prawdopodobieństwa zysku. "
+    "Brak sygnałów LONG/SHORT i brak składania zleceń."
+)
+st.caption("Ostatnia aktualizacja: " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"))

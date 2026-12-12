@@ -8,83 +8,84 @@ from quant_engine import (
     build_horizon_returns,
     fit_evt_tails,
     generate_hybrid_signal,
-    calculate_indicators,
 )
 
 from telegram_alert import send_telegram_message
 
 
-def run_bot():
-    print("QUANT EXTREME AI – START")
+SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
+INTERVAL = "1m"
+CANDLE_LIMIT = 720
+HORIZON = 5
+EVT_QUANTILE = 0.95
 
-    # 1. Pobranie danych BTC
-    df = fetch_klines("BTCUSDT", "1m", 720)
+
+def analyze_symbol(symbol):
+    df = fetch_klines(symbol, INTERVAL, CANDLE_LIMIT)
 
     if df is None or len(df) < 250:
-        raise ValueError("Za mało danych rynkowych")
+        raise ValueError(f"{symbol}: insufficient market data")
 
-    # 2. Pominięcie niezamkniętej świecy
+    # Ostatnia świeca może być niezamknięta.
     df = df.iloc[:-1].copy()
 
-    # 3. Analiza zwrotów i EVT
-    returns = build_horizon_returns(df, 5)
-    model = fit_evt_tails(returns, quantile=0.95)
-
-    # 4. Generowanie sygnału
+    returns = build_horizon_returns(df, HORIZON)
+    model = fit_evt_tails(returns, quantile=EVT_QUANTILE)
     signal = generate_hybrid_signal(df, model)
-    indicators = calculate_indicators(df)
 
-    last = indicators.iloc[-1]
+    return signal
 
-    price = float(last["close"])
-    atr = float(last["atr"])
-    rsi = float(last["rsi"])
 
-    print("Sygnał:", signal["signal"])
-    print("Cena:", price)
+def run_bot():
+    print("QUANT EXTREME AI – START")
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
-    # 5. Kontrola danych
-    if signal["signal"] not in ["LONG", "SHORT"]:
-        print("Brak potwierdzonego sygnału.")
-        return
+    for symbol in SYMBOLS:
+        print(f"\nAnaliza: {symbol}")
 
-    if atr <= 0 or price <= 0:
-        raise ValueError("Nieprawidłowe ATR lub cena")
+        try:
+            signal = analyze_symbol(symbol)
 
-    # 6. Obliczenie poziomów PAPER
-    direction = signal["signal"]
-    distance = max(atr, price * 0.001)
+            direction = signal["signal"]
+            price = signal.get("price", 0.0)
+            atr = signal.get("atr", 0.0)
 
-    if direction == "LONG":
-        stop = price - distance
-        target = price + distance * 2
-    else:
-        stop = price + distance
-        target = price - distance * 2
+            print("Sygnał:", direction)
+            print("Cena:", price)
 
-    now = datetime.now(timezone.utc).strftime(
-        "%Y-%m-%d %H:%M UTC"
-    )
+            if direction != "LONG":
+                print("Brak sygnału kupna Spot.")
+                continue
 
-    # 7. Powiadomienie Telegram
-    message = (
-        "🚨 QUANT EXTREME AI\n\n"
-        f"Sygnał: {direction}\n"
-        f"BTC/USDT: ${price:,.2f}\n"
-        f"Entry PAPER: ${price:,.2f}\n"
-        f"Stop Loss: ${stop:,.2f}\n"
-        f"Take Profit: ${target:,.2f}\n"
-        f"RSI: {rsi:.2f}\n"
-        f"ATR: {atr:.2f}\n"
-        f"Powód: {signal['reason']}\n"
-        f"Czas: {now}\n\n"
-        "TRYB: PAPER – bez prawdziwych zleceń"
-    )
+            if price <= 0 or atr <= 0:
+                raise ValueError("Invalid price or ATR")
 
-    if not send_telegram_message(message):
-        raise RuntimeError("Nie udało się wysłać Telegrama")
+            distance = max(atr, price * 0.001)
+            stop = price - distance
+            target = price + distance * 2
 
-    print("Powiadomienie wysłane.")
+            message = (
+                "🚨 QUANT EXTREME AI\n\n"
+                f"Para: {symbol}\n"
+                f"Sygnał: LONG\n"
+                f"Cena: {price:.8f}\n"
+                f"Entry PAPER: {price:.8f}\n"
+                f"Stop Loss: {stop:.8f}\n"
+                f"Take Profit: {target:.8f}\n"
+                f"RSI: {signal.get('rsi', 0):.2f}\n"
+                f"ATR: {atr:.8f}\n"
+                f"Powód: {signal['reason']}\n"
+                f"Czas: {now}\n\n"
+                "TRYB: PAPER – bez prawdziwych zleceń"
+            )
+
+            if not send_telegram_message(message):
+                print(f"Telegram error for {symbol}")
+
+        except Exception as error:
+            print(f"ERROR {symbol}: {error}")
+
+    print("\nQUANT EXTREME AI – FINISHED")
 
 
 if __name__ == "__main__":
@@ -93,3 +94,4 @@ if __name__ == "__main__":
     except Exception:
         traceback.print_exc()
         sys.exit(1)
+

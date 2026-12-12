@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from quant_engine import fetch_klines, build_horizon_returns, fit_evt_tails, generate_hybrid_signal, calculate_indicators
-
+from telegram_alert import send_telegram_message
 
 st.set_page_config(page_title="QUANT EXTREME AI", page_icon="₿", layout="wide")
 st_autorefresh(interval=10000, key="btc_refresh")

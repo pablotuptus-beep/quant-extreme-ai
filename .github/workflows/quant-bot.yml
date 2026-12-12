@@ -1,8 +1,13 @@
 
+
+
 name: Quant Extreme AI Bot
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 concurrency:
   group: quant-extreme-bot

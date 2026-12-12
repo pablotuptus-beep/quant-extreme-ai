@@ -66,6 +66,22 @@ st.subheader("QUANT EXTREME AI – HYBRID SIGNAL")
 
 signal = hybrid["signal"]
 
+if "last_notified_signal" not in st.session_state:
+    st.session_state.last_notified_signal = None
+
+if signal in ["LONG", "SHORT"] and signal != st.session_state.last_notified_signal:
+    message = (
+        "🚨 QUANT EXTREME AI\n\n"
+        f"SYGNAŁ: {signal}\n"
+        f"BTC/USDT: ${price:,.2f}\n"
+        f"RSI: {hybrid.get('rsi', 0):.2f}\n"
+        f"Powód: {hybrid['reason']}\n"
+        "Tryb: PAPER TRADING"
+    )
+
+    if send_telegram_message(message):
+        st.session_state.last_notified_signal = signal
+
 if signal == "LONG":
     st.success("SYGNAŁ LONG")
 elif signal == "SHORT":

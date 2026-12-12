@@ -2,7 +2,9 @@ name: Telegram Test
 
 on:
   workflow_dispatch:
-
+  push:
+    branches:
+      - main
 jobs:
   telegram-test:
     runs-on: ubuntu-latest

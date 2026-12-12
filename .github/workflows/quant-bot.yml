@@ -1,7 +1,6 @@
 
 name: market-analysis
-
-on:
+'on':
   workflow_dispatch:
   schedule:
     - cron: '0 * * * *'

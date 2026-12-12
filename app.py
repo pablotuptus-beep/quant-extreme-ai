@@ -69,6 +69,7 @@ signal = hybrid["signal"]
 if "last_notified_signal" not in st.session_state:
     st.session_state.last_notified_signal = None
 
+
 if signal in ["LONG", "SHORT"] and signal != st.session_state.last_notified_signal:
     message = (
         "🚨 QUANT EXTREME AI\n\n"
@@ -81,6 +82,9 @@ if signal in ["LONG", "SHORT"] and signal != st.session_state.last_notified_sign
 
     if send_telegram_message(message):
         st.session_state.last_notified_signal = signal
+
+elif signal == "WAIT":
+    st.session_state.last_notified_signal = "WAIT"
 
 if signal == "LONG":
     st.success("SYGNAŁ LONG")

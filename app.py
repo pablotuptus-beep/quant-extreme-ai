@@ -1,13 +1,13 @@
 
-import json
-from pathlib import Path
+import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
+import requests
 import streamlit as st
-from streamlit_autorefresh import st_autorefresh
 import pandas as pd
 import plotly.graph_objects as go
+from streamlit_autorefresh import st_autorefresh
 
 from quant_engine import (
     fetch_klines,
@@ -16,6 +16,7 @@ from quant_engine import (
     generate_hybrid_signal,
     calculate_indicators,
 )
+
 
 # ==========================================
 # KONFIGURACJA
@@ -27,399 +28,541 @@ st.set_page_config(
     layout="wide",
 )
 
-STATE_FILE = Path("paper_state.json")
+REPO_OWNER = "pablotuptus-beep"
+REPO_NAME = "quant-extreme-ai"
+BRANCH = "main"
+
+STATE_URL = (
+    f"https://raw.githubusercontent.com/"
+    f"{REPO_OWNER}/{REPO_NAME}/{BRANCH}/paper_state.json"
+)
+
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
 
-st_autorefresh(interval=30000, key="dashboard_refresh")
+REFRESH_SECONDS = 30
+
 
 # ==========================================
-# FUNKCJE
+# POBIERANIE WSPÓLNEGO PORTFELA Z GITHUB
 # ==========================================
 
-def load_portfolio():
-    """Odczytuje wspólny portfel zapisany przez paper_engine.py."""
-    if not STATE_FILE.exists():
-        return None
+@st.cache_data(ttl=20)
+def load_remote_state(cache_key):
+    response = requests.get(
+        STATE_URL,
+        params={"v": cache_key},
+        headers={"Cache-Control": "no-cache"},
+        timeout=15,
+    )
+    response.raise_for_status()
+    state = response.json()
 
-    try:
-        with STATE_FILE.open("r", encoding="utf-8") as file:
-            return json.load(file)
-    except (OSError, json.JSONDecodeError):
-        return None
+    required = [
+        "initial_cash",
+        "cash",
+        "realized_pnl",
+        "positions",
+        "history",
+    ]
 
+    for key in required:
+        if key not in state:
+            raise ValueError(f"Brak pola w paper_state.json: {key}")
+
+    return state
+
+
+# ==========================================
+# FORMATOWANIE
+# ==========================================
 
 def euro(value):
-    try:
-        return f"{float(value):,.2f} €"
-    except (TypeError, ValueError):
-        return "—"
+    return f"{float(value):+,.2f} €"
 
 
-def prepare_chart(data):
-    chart = data.copy()
-
-    chart["open_time"] = pd.to_datetime(
-        chart["open_time"],
-        utc=True,
-        errors="coerce",
-    )
-
-    for column in ["open", "high", "low", "close"]:
-        chart[column] = pd.to_numeric(
-            chart[column],
-            errors="coerce",
-        )
-
-    return (
-        chart.dropna(
-            subset=[
-                "open_time",
-                "open",
-                "high",
-                "low",
-                "close",
-            ]
-        )
-        .sort_values("open_time")
-        .drop_duplicates(subset=["open_time"])
-        .reset_index(drop=True)
-    )
-
-
-def show_positions(positions):
-    if not positions:
-        st.info("Brak otwartych pozycji.")
-        return
-
-    rows = []
-
-    for symbol, position in positions.items():
-        if not isinstance(position, dict):
-            continue
-
-        rows.append({
-            "Rynek": symbol,
-            "Kierunek": position.get("direction", "—"),
-            "Wejście": position.get(
-                "entry",
-                position.get("entry_price", "—"),
-            ),
-            "Stop Loss": position.get("stop", "—"),
-            "Take Profit": position.get("target", "—"),
-            "Wielkość pozycji": position.get(
-                "quantity",
-                position.get("notional", "—"),
-            ),
-        })
-
-    if rows:
-        st.dataframe(
-            pd.DataFrame(rows),
-            use_container_width=True,
-            hide_index=True,
-        )
-    else:
-        st.json(positions)
+def price_format(value):
+    return f"{float(value):,.8f}".rstrip("0").rstrip(".")
 
 
 # ==========================================
-# NAGŁÓWEK
+# NAGŁÓWEK I ODŚWIEŻANIE
 # ==========================================
+
+st_autorefresh(
+    interval=REFRESH_SECONDS * 1000,
+    key="quant_dashboard_refresh",
+)
 
 st.title("₿ QUANT EXTREME AI")
-
 st.caption(
     "PAPER RESEARCH MODE • BTC / ETH / SOL • "
     "Bez prawdziwych zleceń"
 )
 
-now = datetime.now(ZoneInfo("Europe/Berlin"))
-
 st.caption(
-    "Czas lokalny: " + now.strftime("%Y-%m-%d %H:%M:%S")
+    "Czas lokalny: "
+    + datetime.now(
+        ZoneInfo("Europe/Berlin")
+    ).strftime("%Y-%m-%d %H:%M:%S")
 )
 
+st.caption(
+    f"Odświeżanie dashboardu co {REFRESH_SECONDS} sekund"
+)
+
+
 # ==========================================
-# WSPÓLNY PORTFEL
+# PORTFEL
 # ==========================================
 
 st.header("Portfel PAPER")
 
-portfolio = load_portfolio()
+try:
+    cache_key = int(time.time() // 20)
+    state = load_remote_state(cache_key)
 
-if portfolio is None:
+except Exception as error:
     st.error(
-        "Nie można odczytać paper_state.json. "
-        "Sprawdź, czy plik istnieje w repozytorium."
+        "Nie udało się pobrać paper_state.json z GitHub."
+    )
+    st.code(str(error))
+    st.info(
+        "Sprawdź, czy repozytorium jest publiczne "
+        "i czy plik paper_state.json znajduje się "
+        "w głównym katalogu gałęzi main."
     )
     st.stop()
 
-initial_cash = float(portfolio.get("initial_cash", 500.0))
-cash = float(portfolio.get("cash", initial_cash))
-realized_pnl = float(portfolio.get("realized_pnl", 0.0))
 
-positions = portfolio.get("positions", {})
-history = portfolio.get("history", [])
+initial_cash = float(state["initial_cash"])
+cash = float(state["cash"])
+realized_pnl = float(state["realized_pnl"])
+positions = state.get("positions", {})
+history = state.get("history", [])
 
-if not isinstance(positions, dict):
-    positions = {}
+# Pobieramy aktualne ceny do wyceny pozycji.
+prices = {}
 
-if not isinstance(history, list):
-    history = []
+for symbol in SYMBOLS:
+    try:
+        market_df = fetch_klines(
+            symbol,
+            interval="1m",
+            limit=5,
+        )
 
-# W tym widoku wartość portfela pokazujemy jako gotówkę.
-# Nie dodajemy niezrealizowanego PnL bez potwierdzonego
-# formatu pozycji w paper_engine.py.
+        if market_df is not None and not market_df.empty:
+            prices[symbol] = float(
+                market_df["close"].iloc[-1]
+            )
 
-col1, col2 = st.columns(2)
+    except Exception as error:
+        st.warning(
+            f"Nie udało się pobrać ceny {symbol}: {error}"
+        )
 
-with col1:
-    st.metric(
-        "Kapitał początkowy",
-        euro(initial_cash),
+
+market_value = 0.0
+unrealized_pnl = 0.0
+
+for symbol, position in positions.items():
+    quantity = float(position["quantity"])
+    entry = float(position["entry"])
+    entry_fee = float(position.get("entry_fee", 0.0))
+
+    current_price = prices.get(symbol, entry)
+
+    market_value += quantity * current_price
+
+    estimated_exit_fee = (
+        quantity * current_price * 0.001
     )
 
-with col2:
-    st.metric(
-        "Gotówka",
-        euro(cash),
+    unrealized_pnl += (
+        quantity * (current_price - entry)
+        - entry_fee
+        - estimated_exit_fee
     )
 
-col3, col4 = st.columns(2)
+equity = cash + market_value
+total_pnl = equity - initial_cash
 
-with col3:
-    st.metric(
-        "Zrealizowany PnL",
-        euro(realized_pnl),
-        delta=euro(realized_pnl),
-    )
+# ==========================================
+# METRYKI PORTFELA
+# ==========================================
 
-with col4:
-    st.metric(
-        "Otwarte pozycje",
-        len(positions),
-    )
+c1, c2 = st.columns(2)
 
-st.caption(
-    "Dane portfela pochodzą z paper_state.json. "
-    "Dashboard nie otwiera ani nie zamyka transakcji."
+c1.metric(
+    "Kapitał początkowy",
+    f"{initial_cash:,.2f} €",
 )
 
-st.divider()
+c2.metric(
+    "Wartość portfela",
+    f"{equity:,.2f} €",
+    delta=euro(total_pnl),
+)
+
+c3, c4 = st.columns(2)
+
+c3.metric(
+    "Gotówka",
+    f"{cash:,.2f} €",
+)
+
+c4.metric(
+    "Wartość otwartych pozycji",
+    f"{market_value:,.2f} €",
+)
+
+c5, c6 = st.columns(2)
+
+c5.metric(
+    "Zrealizowany PnL",
+    euro(realized_pnl),
+)
+
+c6.metric(
+    "Niezrealizowany PnL",
+    euro(unrealized_pnl),
+)
+
+st.metric(
+    "Otwarte pozycje",
+    len(positions),
+)
+
+st.caption(
+    "Wycena niezrealizowanego wyniku jest orientacyjna "
+    "i uwzględnia szacowaną prowizję wyjścia."
+)
+
 
 # ==========================================
 # OTWARTE POZYCJE
 # ==========================================
 
+st.divider()
 st.header("Otwarte pozycje")
 
-show_positions(positions)
+if positions:
+    rows = []
 
-st.divider()
+    for symbol, position in positions.items():
+        current_price = prices.get(
+            symbol,
+            float(position["entry"]),
+        )
+
+        quantity = float(position["quantity"])
+        entry = float(position["entry"])
+
+        estimated_pnl = (
+            quantity * (current_price - entry)
+            - float(position.get("entry_fee", 0.0))
+            - quantity * current_price * 0.001
+        )
+
+        rows.append({
+            "Symbol": symbol,
+            "Kierunek": position.get("direction", "LONG"),
+            "Wejście": price_format(entry),
+            "Aktualna cena": price_format(current_price),
+            "Stop Loss": price_format(position["stop"]),
+            "Take Profit": price_format(position["target"]),
+            "Ilość": round(quantity, 8),
+            "Wynik szacowany €": round(estimated_pnl, 2),
+        })
+
+    st.dataframe(
+        pd.DataFrame(rows),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+else:
+    st.info("Brak otwartych pozycji.")
+
 
 # ==========================================
 # HISTORIA TRANSAKCJI
 # ==========================================
 
+st.divider()
 st.header("Historia transakcji")
 
 if history:
     history_df = pd.DataFrame(history)
 
+    preferred_columns = [
+        "symbol",
+        "direction",
+        "entry_time",
+        "exit_time",
+        "entry",
+        "exit",
+        "quantity",
+        "gross_pnl_eur",
+        "pnl_eur",
+        "fees_eur",
+        "reason",
+    ]
+
+    available_columns = [
+        column
+        for column in preferred_columns
+        if column in history_df.columns
+    ]
+
     st.dataframe(
-        history_df,
+        history_df[available_columns],
         use_container_width=True,
         hide_index=True,
     )
+
+    if "pnl_eur" in history_df.columns:
+        st.metric(
+            "Liczba zamkniętych transakcji",
+            len(history_df),
+        )
+
 else:
-    st.info("Brak zakończonych transakcji.")
+    st.info("Nie ma jeszcze zamkniętych transakcji.")
 
-st.divider()
-
-# ==========================================
-# ANALIZA RYNKÓW
-# ==========================================
-
-st.header("Analiza rynku")
-
-market_data = {}
-
-for symbol in SYMBOLS:
-    with st.expander(symbol, expanded=(symbol == "BTCUSDT")):
-        try:
-            df = fetch_klines(symbol, "1m", 720)
-
-            if df is None or len(df) < 100:
-                st.warning("Za mało danych do analizy.")
-                continue
-
-            price = float(df["close"].iloc[-1])
-
-            returns = build_horizon_returns(df, 5)
-            model = fit_evt_tails(
-                returns,
-                quantile=0.95,
-            )
-
-            signal = generate_hybrid_signal(df, model)
-
-            market_data[symbol] = {
-                "df": df,
-                "price": price,
-                "signal": signal,
-                "model": model,
-            }
-
-            signal_name = signal.get("signal", "WAIT")
-
-            a, b, c = st.columns(3)
-
-            a.metric(
-                "Cena",
-                f"{price:,.4f}",
-            )
-
-            b.metric(
-                "Sygnał",
-                signal_name,
-            )
-
-            b.metric(
-                "RSI",
-                f"{signal.get('rsi', 0):.2f}",
-            )
-
-            c.metric(
-                "Ostatni zwrot 5 min",
-                f"{returns.iloc[-1] * 100:+.4f}%",
-            )
-
-            st.write(
-                "Powód sygnału:",
-                signal.get("reason", "Brak informacji"),
-            )
-
-        except Exception as error:
-            st.error(
-                f"Błąd analizy {symbol}: {error}"
-            )
-
-st.divider()
 
 # ==========================================
 # WYKRES BTC
 # ==========================================
 
+st.divider()
 st.header("BTC/USDT — wykres świecowy 1 min")
 
 try:
-    btc = market_data.get("BTCUSDT")
+    df = fetch_klines(
+        "BTCUSDT",
+        interval="1m",
+        limit=300,
+    )
 
-    if btc is None:
-        st.warning(
-            "Dane BTC nie są obecnie dostępne."
-        )
+    if df is None or len(df) < 2:
+        st.warning("Za mało danych do wykresu.")
+
     else:
-        chart_df = prepare_chart(btc["df"])
+        chart_df = df.copy()
 
-        if len(chart_df) < 2:
-            st.warning("Za mało świec do wykresu.")
-        else:
-            fig = go.Figure()
+        chart_df["open_time"] = pd.to_datetime(
+            chart_df["open_time"],
+            utc=True,
+            errors="coerce",
+        )
 
-            fig.add_trace(
-                go.Candlestick(
-                    x=chart_df["open_time"],
-                    open=chart_df["open"],
-                    high=chart_df["high"],
-                    low=chart_df["low"],
-                    close=chart_df["close"],
-                    name="BTC/USDT",
-                )
+        for column in ["open", "high", "low", "close"]:
+            chart_df[column] = pd.to_numeric(
+                chart_df[column],
+                errors="coerce",
             )
 
-            fig.update_layout(
-                template="plotly_dark",
-                height=500,
-                margin=dict(
-                    l=10,
-                    r=10,
-                    t=30,
-                    b=10,
-                ),
-                xaxis_title="Czas",
-                yaxis_title="Cena USDT",
-                xaxis_rangeslider_visible=False,
-                showlegend=False,
+        chart_df = (
+            chart_df.dropna(
+                subset=[
+                    "open_time",
+                    "open",
+                    "high",
+                    "low",
+                    "close",
+                ]
             )
+            .sort_values("open_time")
+            .drop_duplicates("open_time")
+        )
 
-            fig.update_xaxes(
-                type="date",
-                showgrid=True,
-            )
+        fig = go.Figure()
 
-            fig.update_yaxes(
-                autorange=True,
-                fixedrange=False,
+        fig.add_trace(
+            go.Candlestick(
+                x=chart_df["open_time"],
+                open=chart_df["open"],
+                high=chart_df["high"],
+                low=chart_df["low"],
+                close=chart_df["close"],
+                name="BTC/USDT",
             )
+        )
 
-            st.plotly_chart(
-                fig,
-                use_container_width=True,
-                config={
-                    "displayModeBar": True,
-                    "scrollZoom": True,
-                },
-            )
+        fig.update_layout(
+            template="plotly_dark",
+            height=500,
+            margin=dict(
+                l=10,
+                r=10,
+                t=30,
+                b=10,
+            ),
+            xaxis_title="Czas",
+            yaxis_title="Cena USDT",
+            xaxis_rangeslider_visible=False,
+        )
 
-            st.caption(
-                f"Liczba świec: {len(chart_df)} | "
-                f"Ostatnia świeca: "
-                f"{chart_df['open_time'].iloc[-1]}"
-            )
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+        )
 
 except Exception as error:
-    st.error(f"Błąd wykresu: {error}")
+    st.warning(f"Błąd wykresu BTC: {error}")
+
+
+# ==========================================
+# ANALIZA MODELU
+# ==========================================
 
 st.divider()
+st.header("Analiza QUANT EXTREME AI")
+
+selected_symbol = st.selectbox(
+    "Wybierz rynek do analizy",
+    SYMBOLS,
+)
+
+horizon = st.selectbox(
+    "Horyzont zwrotu",
+    [5, 10, 15],
+    index=0,
+)
+
+quantile = st.select_slider(
+    "Próg EVT",
+    options=[0.90, 0.95, 0.975, 0.99],
+    value=0.95,
+)
+
+try:
+    analysis_df = fetch_klines(
+        selected_symbol,
+        interval="1m",
+        limit=720,
+    )
+
+    if analysis_df is None or len(analysis_df) < 250:
+        st.warning("Za mało danych do analizy modelu.")
+
+    else:
+        closed_df = (
+            analysis_df.iloc[:-1]
+            .copy()
+            .reset_index(drop=True)
+        )
+
+        returns = build_horizon_returns(
+            closed_df,
+            horizon,
+        )
+
+        model = fit_evt_tails(
+            returns,
+            quantile=quantile,
+        )
+
+        signal = generate_hybrid_signal(
+            closed_df,
+            model,
+        )
+
+        latest_price = float(
+            closed_df["close"].iloc[-1]
+        )
+
+        st.subheader(
+            f"Sygnał: {selected_symbol}"
+        )
+
+        signal_name = signal.get("signal", "WAIT")
+
+        if signal_name == "LONG":
+            st.success("LONG")
+
+        elif signal_name == "SHORT":
+            st.error("SHORT")
+
+        else:
+            st.warning("WAIT — brak potwierdzenia")
+
+        st.write(
+            "Powód:",
+            signal.get("reason", "Brak informacji"),
+        )
+
+        st.metric(
+            "Ostatnia cena",
+            f"{latest_price:,.8f}",
+        )
+
+        if "rsi" in signal:
+            st.metric(
+                "RSI",
+                f"{float(signal['rsi']):.2f}",
+            )
+
+        left, right = st.columns(2)
+
+        with left:
+            st.markdown("**Ogon wzrostowy**")
+            st.write(
+                f"Próg: "
+                f"{model['upper_threshold'] * 100:.4f}%"
+            )
+            st.json(model["upper_gpd"])
+
+        with right:
+            st.markdown("**Ogon spadkowy**")
+            st.write(
+                f"Próg: "
+                f"{-model['lower_loss_threshold'] * 100:.4f}%"
+            )
+            st.json(model["lower_gpd"])
+
+        st.write(
+            "Liczba obserwacji:",
+            model["sample_size"],
+        )
+
+        st.write(
+            f"Ostatni zwrot {horizon} min: "
+            f"{returns.iloc[-1] * 100:+.4f}%"
+        )
+
+except Exception as error:
+    st.error(f"Błąd analizy modelu: {error}")
+
 
 # ==========================================
-# DIAGNOSTYKA PORTFELA
+# STATUS SYSTEMU
 # ==========================================
 
-st.header("Diagnostyka")
+st.divider()
+st.header("Status systemu")
 
 st.write(
-    "Wersja stanu:",
-    portfolio.get("version", "—"),
+    "Ostatni zapis portfela:",
+    state.get("updated_at", "Brak informacji"),
 )
 
 st.write(
-    "Ostatnia aktualizacja portfela:",
-    portfolio.get("updated_at", "—"),
+    "Ostatnia analiza świec:",
+    state.get("last_processed", {}),
 )
 
-st.write(
-    "Ostatnie przetworzone świece:"
-)
-
-st.json(
-    portfolio.get("last_processed", {})
+st.success(
+    "Dashboard korzysta ze wspólnego paper_state.json "
+    "z repozytorium GitHub."
 )
 
 st.warning(
-    "To środowisko badawcze PAPER. "
-    "Nie składa prawdziwych zleceń. "
-    "Wyniki historyczne i sygnały modelu "
-    "nie gwarantują zysku."
-)
-
-st.caption(
-    "Ostatnie odświeżenie dashboardu: "
-    + datetime.now(timezone.utc).strftime(
-        "%Y-%m-%d %H:%M:%S UTC"
-    )
+    "To środowisko PAPER/RESEARCH. "
+    "Nie wysyła prawdziwych zleceń. "
+    "Wyniki symulacji nie gwarantują zysków."
 )
 
 
-     
+

@@ -4,7 +4,13 @@ from telegram_alert import send_telegram_message
 
 
 def format_price(value):
-    return f"{float(value):.8f}".rstrip("0").rstrip(".")
+    if value is None:
+        return "—"
+
+    try:
+        return f"{float(value):.8f}".rstrip("0").rstrip(".")
+    except (TypeError, ValueError):
+        return "—"
 
 
 def build_notifications(before, after):
@@ -16,20 +22,20 @@ def build_notifications(before, after):
     old_history = before.get("history", [])
     new_history = after.get("history", [])
 
-    # Powiadomienia o nowych pozycjach.
+    # OTWARCIE POZYCJI
     for symbol, position in new_positions.items():
         if symbol not in old_positions:
             messages.append(
                 "🟢 OTWARCIE POZYCJI — PAPER\n"
                 f"Symbol: {symbol}\n"
                 f"Kierunek: {position.get('direction', 'LONG')}\n"
-                f"Wejście: {format_price(position['entry'])}\n"
-                f"Stop Loss: {format_price(position['stop'])}\n"
-                f"Take Profit: {format_price(position['target'])}\n"
-                f"Ilość: {position['quantity']:.8f}"
+                f"Wejście: {format_price(position.get('entry'))}\n"
+                f"Stop Loss: {format_price(position.get('stop'))}\n"
+                f"Take Profit: {format_price(position.get('target'))}\n"
+                f"Ilość: {format_price(position.get('quantity'))}"
             )
 
-    # Powiadomienia o zamkniętych transakcjach.
+    # ZAMKNIĘCIE POZYCJI
     closed_trades = new_history[len(old_history):]
 
     for trade in closed_trades:
@@ -39,11 +45,12 @@ def build_notifications(before, after):
         messages.append(
             "🔴 ZAMKNIĘCIE POZYCJI — PAPER\n"
             f"Symbol: {trade.get('symbol', 'UNKNOWN')}\n"
+            f"Kierunek: {trade.get('direction', 'LONG')}\n"
             f"Powód: {trade.get('reason', 'UNKNOWN')}\n"
-            f"Wejście: {format_price(trade['entry'])}\n"
-            f"Wyjście: {format_price(trade['exit'])}\n"
+            f"Wejście: {format_price(trade.get('entry'))}\n"
+            f"Wyjście: {format_price(trade.get('exit'))}\n"
             f"Wynik netto: {pnl:+.2f} EUR ({result})\n"
-            f"Prowizje: {trade.get('fees_eur', 0):.2f} EUR"
+            f"Prowizje: {float(trade.get('fees_eur', 0)):.2f} EUR"
         )
 
     return messages
@@ -52,36 +59,37 @@ def build_notifications(before, after):
 def main():
     print("QUANT EXTREME AI — TELEGRAM BOT START")
 
-    # Stan portfela przed analizą.
-    before = load_state()
+    try:
+        before = load_state()
+        after = run()
 
-    # Uruchomienie silnika PAPER.
-    after = run()
+        notifications = build_notifications(before, after)
 
-    # Wykrywanie zmian w portfelu.
-    notifications = build_notifications(before, after)
+        if not notifications:
+            print("Brak nowych transakcji. Telegram bez powiadomienia.")
+            return
 
-    if not notifications:
-        print("Brak nowych transakcji. Telegram bez powiadomienia.")
-        return
+        message = (
+            "🤖 QUANT EXTREME AI\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            + "\n\n━━━━━━━━━━━━━━━━━━\n\n".join(notifications)
+            + "\n\n━━━━━━━━━━━━━━━━━━\n"
+            f"Gotówka: {after['cash']:.2f} EUR\n"
+            f"Wynik zrealizowany: {after['realized_pnl']:+.2f} EUR\n"
+            f"Otwarte pozycje: {len(after['positions'])}\n"
+            "TRYB: PAPER — bez prawdziwych zleceń"
+        )
 
-    # Jedna wiadomość zbiorcza na jedno uruchomienie.
-    message = (
-        "🤖 QUANT EXTREME AI\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        + "\n\n━━━━━━━━━━━━━━━━━━\n\n".join(notifications)
-        + "\n\n━━━━━━━━━━━━━━━━━━\n"
-        f"Saldo gotówki: {after['cash']:.2f} EUR\n"
-        f"Wynik zrealizowany: {after['realized_pnl']:+.2f} EUR\n"
-        f"Liczba otwartych pozycji: {len(after['positions'])}"
-    )
+        sent = send_telegram_message(message)
 
-    sent = send_telegram_message(message)
+        if sent:
+            print("Telegram: powiadomienie wysłane.")
+        else:
+            print("Telegram: nie udało się wysłać powiadomienia.")
 
-    if sent:
-        print("Telegram: powiadomienie wysłane.")
-    else:
-        print("Telegram: nie udało się wysłać powiadomienia.")
+    except Exception as error:
+        print(f"KRYTYCZNY BŁĄD BOT: {error}")
+        raise
 
     print("QUANT EXTREME AI — BOT FINISHED")
 

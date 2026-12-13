@@ -3,14 +3,10 @@ name: Telegram Test
 
 'on':
   workflow_dispatch:
-  push:
-    branches:
-      - main
 
 jobs:
   telegram-test:
     runs-on: ubuntu-latest
-
     steps:
       - name: Send Telegram message
         env:
@@ -21,8 +17,8 @@ jobs:
             echo "Missing Telegram secrets"
             exit 1
           fi
-
           curl --fail-with-body --silent --show-error \
             -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
             --data-urlencode "text=QUANT EXTREME AI: test powiadomienia zakonczony!"
+

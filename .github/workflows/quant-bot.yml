@@ -1,13 +1,18 @@
 
-name: market-analysis
+name: QUANT EXTREME AI PAPER ENGINE
 
 'on':
   workflow_dispatch:
-  push:
-    branches:
-      - main
+
   schedule:
-    - cron: '0 * * * *'
+    - cron: '*/5 * * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: quant-extreme-paper
+  cancel-in-progress: false
 
 jobs:
   run-bot:
@@ -17,6 +22,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -28,16 +35,37 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Debug repository files
+      - name: Check existing portfolio
         run: |
-          pwd
-          ls -la
-          find . -maxdepth 2 -type f
+          if [ -f paper_state.json ]; then
+            echo "Existing portfolio found."
+          else
+            echo "No portfolio found. Initial capital will be 500 EUR."
+          fi
 
       - name: Run Quant Extreme AI
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          PYTHONPATH: "${{ github.workspace }}"
+          PYTHONPATH: ${{ github.workspace }}
         run: python bot.py
+
+      - name: Save portfolio
+        run: |
+          if [ -f paper_state.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+            git add paper_state.json
+
+            if ! git diff --cached --quiet; then
+              git commit -m "Update PAPER portfolio state"
+              git push
+            else
+              echo "Portfolio unchanged."
+            fi
+          else
+            echo "ERROR: paper_state.json not found."
+            exit 1
+          fi
 

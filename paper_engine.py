@@ -79,6 +79,7 @@ def load_state():
 
     state.setdefault("initial_cash", INITIAL_CASH)
     state.setdefault("created_at", now_utc())
+    state.setdefault("updated_at", now_utc())
     state["version"] = 2
 
     return state
@@ -116,7 +117,7 @@ def analyze_symbol(symbol):
     if df is None or len(df) < 250:
         raise ValueError(f"{symbol}: insufficient market data")
 
-    # Pomijamy ostatnią, potencjalnie otwartą świecę.
+    # Pomijamy potencjalnie otwartą świecę.
     closed = df.iloc[:-1].copy().reset_index(drop=True)
 
     if len(closed) < 250:
@@ -155,12 +156,13 @@ def close_position(state, symbol, position, exit_price, reason):
 
     gross_pnl = (exit_price - entry) * quantity
 
-    exit_fee = exit_price * quantity * FEE_RATE
     entry_fee = position["entry_fee"]
+    exit_fee = exit_price * quantity * FEE_RATE
 
     net_pnl = gross_pnl - entry_fee - exit_fee
 
     proceeds = exit_price * quantity - exit_fee
+
     state["cash"] += proceeds
     state["realized_pnl"] += net_pnl
 
@@ -194,7 +196,8 @@ def check_position_candle(state, symbol, position, candle):
     hit_sl = low <= position["stop"]
     hit_tp = high >= position["target"]
 
-    # Konserwatywnie SL ma pierwszeństwo.
+    # Gdy oba poziomy zostały dotknięte,
+    # przyjmujemy konserwatywnie SL.
     if hit_sl:
         exit_price = position["stop"]
 
@@ -202,17 +205,26 @@ def check_position_candle(state, symbol, position, candle):
             exit_price = open_price
 
         close_position(
-            state, symbol, position,
-            exit_price, "STOP LOSS"
+            state,
+            symbol,
+            position,
+            exit_price,
+            "STOP LOSS",
         )
         return True
 
     if hit_tp:
         exit_price = position["target"]
 
+        if open_price > position["target"]:
+            exit_price = open_price
+
         close_position(
-            state, symbol, position,
-            exit_price, "TAKE PROFIT"
+            state,
+            symbol,
+            position,
+            exit_price,
+            "TAKE PROFIT",
         )
         return True
 
@@ -242,7 +254,7 @@ def open_position(state, symbol, price, atr, candle_time):
     if stop <= 0:
         return
 
-    # Ryzyko obejmuje stratę cenową i obie prowizje.
+    # Ryzyko uwzględnia prowizję wejścia i wyjścia.
     risk_per_unit = (
         stop_distance
         + price * FEE_RATE
@@ -251,11 +263,15 @@ def open_position(state, symbol, price, atr, candle_time):
 
     quantity_by_risk = risk_budget / risk_per_unit
 
+    # Spot: nie wykorzystujemy więcej gotówki niż dostępna.
     quantity_by_cash = state["cash"] / (
         price * (1 + FEE_RATE)
     )
 
-    quantity = min(quantity_by_risk, quantity_by_cash)
+    quantity = min(
+        quantity_by_risk,
+        quantity_by_cash,
+    )
 
     if quantity <= 0:
         return
@@ -309,7 +325,7 @@ def process_symbol(state, symbol):
 
     if df.empty:
         print(f"{symbol}: no new candles")
-        return
+        return market["price"]
 
     print(
         f"{symbol}: {market['signal']} | "
@@ -319,12 +335,13 @@ def process_symbol(state, symbol):
 
     had_position = symbol in state["positions"]
 
-    # Przetwarzamy wszystkie nowe świece dla istniejącej pozycji.
     if had_position:
         position = state["positions"][symbol]
 
         for _, candle in df.iterrows():
-            candle_time = pd.Timestamp(candle["open_time"]).isoformat()
+            candle_time = pd.Timestamp(
+                candle["open_time"]
+            ).isoformat()
 
             if candle_time <= position["entry_time"]:
                 continue
@@ -339,14 +356,15 @@ def process_symbol(state, symbol):
             if closed:
                 break
 
-        # Nie otwieramy ponownie pozycji w tej samej serii
-        # pominiętych świec.
     else:
-        # Nowe wejście tylko na ostatniej zamkniętej świecy.
         latest = df.iloc[-1]
-        latest_time = pd.Timestamp(latest["open_time"]).isoformat()
+
+        latest_time = pd.Timestamp(
+            latest["open_time"]
+        ).isoformat()
 
         original_latest = market["df"].iloc[-1]
+
         original_latest_time = pd.Timestamp(
             original_latest["open_time"]
         ).isoformat()
@@ -367,6 +385,8 @@ def process_symbol(state, symbol):
 
     state["last_processed"][symbol] = latest_time
 
+    return market["price"]
+
 
 def portfolio_value(state, prices=None):
     equity = state["cash"]
@@ -375,7 +395,11 @@ def portfolio_value(state, prices=None):
         prices = {}
 
     for symbol, position in state["positions"].items():
-        mark_price = prices.get(symbol, position["entry"])
+        mark_price = prices.get(
+            symbol,
+            position["entry"],
+        )
+
         equity += position["quantity"] * mark_price
 
     return equity
@@ -389,12 +413,10 @@ def run():
 
     for symbol in SYMBOLS:
         try:
-            process_symbol(state, symbol)
-            prices[symbol] = fetch_klines(
+            prices[symbol] = process_symbol(
+                state,
                 symbol,
-                interval=INTERVAL,
-                limit=2,
-            )["close"].iloc[-1]
+            )
 
             save_state(state)
 
@@ -414,11 +436,9 @@ def run():
 
     print("PAPER ENGINE FINISHED")
 
-    save_state(state)
     return state
 
 
 if __name__ == "__main__":
     run()
-
 

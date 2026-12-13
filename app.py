@@ -1,381 +1,498 @@
+
+import json
+from pathlib import Path
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 import pandas as pd
-import numpy as np
 import plotly.graph_objects as go
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
-from quant_engine import fetch_klines, build_horizon_returns, fit_evt_tails, generate_hybrid_signal, calculate_indicators
-from telegram_alert import send_telegram_message
 
-st.set_page_config(page_title="QUANT EXTREME AI", page_icon="₿", layout="wide")
-st_autorefresh(interval=10000, key="btc_refresh")
-st.caption(
-    "🕒 CZAS: " +
-    datetime.now(ZoneInfo("Europe/Berlin")).strftime("%H:%M:%S")
-)
-if "cash" not in st.session_state:
-    st.session_state.cash = 100.0
-if "pnl" not in st.session_state:
-    st.session_state.pnl = 0.0
-
-st.title("₿ QUANT EXTREME AI")
-st.caption("BTC/USDT • PAPER RESEARCH MODE • No real orders")
-
-with st.sidebar:
-    st.header("Ustawienia")
-    st.metric("Kapitał wirtualny", f"{st.session_state.cash:,.2f} €")
-    st.caption("Kapitał testowy — nie są to prawdziwe środki.")
-    risk_pct = st.number_input(
-        "Ryzyko na transakcję (%)",
-        min_value=0.1,
-        max_value=2.0,
-        value=1.0,
-        step=0.1
-    )
-
-    leverage = 1.0
-    risk_amount = st.session_state.cash * risk_pct / 100
-
-    st.metric("Ryzyko na transakcję", f"{risk_amount:.2f} €")
-    st.metric("Dźwignia", "1x")
-    horizon = st.selectbox("Horyzont zwrotu", [5, 10, 15], index=0)
-    quantile = st.select_slider("Próg EVT", options=[0.90, 0.95, 0.975, 0.99], value=0.95)
-    refresh = st.button("Pobierz najnowsze dane", type="primary")
-
-if "data" not in st.session_state or refresh:
-    with st.spinner("Pobieram publiczne dane BTC/USDT…"):
-        try:
-            st.session_state.data = fetch_klines("BTCUSDT", "1m", 1000)
-            st.session_state.error = None
-        except Exception as e:
-            st.session_state.error = str(e)
-
-if st.session_state.get("error"):
-    st.error("Nie udało się pobrać danych: " + st.session_state.error)
-    st.info("Sprawdź połączenie internetowe i spróbuj ponownie.")
-    st.stop()
-
-df = st.session_state.data.copy()
-price = float(df["close"].iloc[-1])
-returns = build_horizon_returns(df, horizon)
-model = fit_evt_tails(returns, quantile=quantile)
-hybrid = generate_hybrid_signal(df, model)
-
-st.subheader("QUANT EXTREME AI – HYBRID SIGNAL")
-
-signal = hybrid["signal"]
-
-if "last_notified_signal" not in st.session_state:
-    st.session_state.last_notified_signal = None
-
-
-if signal in ["LONG", "SHORT"] and signal != st.session_state.last_notified_signal:
-    message = (
-        "🚨 QUANT EXTREME AI\n\n"
-        f"SYGNAŁ: {signal}\n"
-        f"BTC/USDT: ${price:,.2f}\n"
-        f"RSI: {hybrid.get('rsi', 0):.2f}\n"
-        f"Powód: {hybrid['reason']}\n"
-        "Tryb: PAPER TRADING"
-    )
-
-    if send_telegram_message(message):
-        st.session_state.last_notified_signal = signal
-
-elif signal == "WAIT":
-    st.session_state.last_notified_signal = "WAIT"
-
-if signal == "LONG":
-    st.success("SYGNAŁ LONG")
-elif signal == "SHORT":
-    st.error("SYGNAŁ SHORT")
-else:
-    st.warning("WAIT – BRAK POTWIERDZENIA")
-
-st.write("Powód:", hybrid["reason"])
-
-if "price" in hybrid:
-    st.metric("Cena sygnału", f"${hybrid['price']:,.2f}")
-
-if "rsi" in hybrid:
-    st.metric("RSI", f"{hybrid['rsi']:.2f}")
-
-st.caption("Tryb badawczy – bez prawdziwych zleceń.")
-c1, c2, c3 = st.columns(3)
-c1.metric("BTC/USDT – ostatnia cena", f"${price:,.2f}")
-c2.metric("Kapitał paper", f"{st.session_state.cash:,.2f} €")
-c3.metric("Wynik paper", f"{st.session_state.pnl:+,.2f} €")
-
-st.subheader("Wykres BTC – świece 1 min")
-
-# Przygotowanie danych
-chart_df = df.copy()
-
-chart_df["open_time"] = pd.to_datetime(
-    chart_df["open_time"], utc=True, errors="coerce"
+from quant_engine import (
+    fetch_klines,
+    build_horizon_returns,
+    fit_evt_tails,
+    generate_hybrid_signal,
+    calculate_indicators,
 )
 
-for col in ["open", "high", "low", "close"]:
-    chart_df[col] = pd.to_numeric(
-        chart_df[col], errors="coerce"
-    )
 
-chart_df = (
-    chart_df.dropna(subset=[
-        "open_time", "open", "high", "low", "close"
-    ])
-    .sort_values("open_time")
-    .drop_duplicates(subset=["open_time"])
-    .reset_index(drop=True)
-)
-
-if len(chart_df) < 2:
-    st.error("Za mało danych do narysowania wykresu.")
-else:
-    fig = go.Figure()
-
-    fig.add_trace(go.Candlestick(
-        x=chart_df["open_time"],
-        open=chart_df["open"],
-        high=chart_df["high"],
-        low=chart_df["low"],
-        close=chart_df["close"],
-        name="BTC/USDT"
-    ))
-
-    fig.update_layout(
-        template="plotly_dark",
-        height=500,
-        margin=dict(l=10, r=10, t=30, b=10),
-        xaxis_title="Czas",
-        yaxis_title="Cena (USDT)",
-        xaxis_rangeslider_visible=False,
-        showlegend=False
-    )
-
-    fig.update_xaxes(
-        type="date",
-        showgrid=True
-    )
-
-    fig.update_yaxes(
-        autorange=True,
-        fixedrange=False
-    )
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True,
-        config={"displayModeBar": True, "scrollZoom": True}
-    )
-
-    st.caption(
-        f"Liczba świec: {len(chart_df)} | "
-        f"Od: {chart_df['open_time'].iloc[0]} | "
-        f"Do: {chart_df['open_time'].iloc[-1]}"
-    )
-
-
-
-st.subheader("Silnik ekstremów EVT / GPD")
-left, right = st.columns(2)
-with left:
-    st.markdown("**Ogon wzrostowy**")
-    st.write(f"Próg: {model['upper_threshold']*100:.4f}%")
-    st.json(model["upper_gpd"])
-with right:
-    st.markdown("**Ogon spadkowy**")
-    st.write(f"Próg: {-model['lower_loss_threshold']*100:.4f}%")
-    st.json(model["lower_gpd"])
-
-st.subheader("Diagnostyka")
-st.write(f"Liczba obserwacji: {model['sample_size']}")
-st.write(f"Ostatni zwrot {horizon} min: {returns.iloc[-1]*100:+.4f}%")
-st.write(f"Próg kwantylowy: {quantile:.1%}")
-st.warning(
-    "To jest dashboard badawczy, nie gotowy system transakcyjny. "
-    "Dopasowanie EVT nie oznacza samo w sobie przewagi ani prawdopodobieństwa zysku. "
-    "Brak sygnałów LONG/SHORT i brak składania zleceń."
-)
-st.caption("Ostatnia aktualizacja: " + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"))
 # =====================================
-# PAPER TRADING ENGINE
+# KONFIGURACJA
 # =====================================
 
-if "paper_position" not in st.session_state:
-    st.session_state.paper_position = None
-if "paper_history" not in st.session_state:
-    st.session_state.paper_history = []
-
-
-paper_signal = generate_hybrid_signal(df, model)
-paper_price = float(df["close"].iloc[-1])
-
-paper_atr = float(
-    calculate_indicators(df)["atr"].iloc[-1]
+st.set_page_config(
+    page_title="QUANT EXTREME AI",
+    page_icon="₿",
+    layout="wide",
 )
 
-leverage = 1.0
-risk_amount = st.session_state.cash * (risk_pct / 100)
+STATE_FILE = Path(__file__).with_name("paper_state.json")
 
-st.divider()
-st.header("PAPER TRADING ENGINE")
+SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
 
-st.metric("Ryzyko na transakcję", f"{risk_amount:.2f} €")
-st.metric("Dźwignia", "1x")
+INTERVAL = "1m"
+CANDLE_LIMIT = 720
+HORIZON = 5
+EVT_QUANTILE = 0.95
 
-position = st.session_state.paper_position
+REFRESH_INTERVAL = 60_000
 
-# AUTOMATYCZNE SPRAWDZANIE STOP LOSS / TAKE PROFIT
 
-if position is not None:
+# =====================================
+# ODCZYT WSPÓLNEGO PORTFELA
+# =====================================
 
-    direction = position["direction"]
-
-    hit_sl = (
-        paper_price <= position["stop"]
-        if direction == "LONG"
-        else paper_price >= position["stop"]
-    )
-
-    hit_tp = (
-        paper_price >= position["target"]
-        if direction == "LONG"
-        else paper_price <= position["target"]
-    )
-
-    if hit_sl or hit_tp:
-
-        exit_price = paper_price
-
-        sign = 1 if direction == "LONG" else -1
-
-        pnl = (
-            position["notional"]
-            * sign
-            * (exit_price - position["entry"])
-            / position["entry"]
+def load_portfolio():
+    if not STATE_FILE.exists():
+        raise FileNotFoundError(
+            "Nie znaleziono paper_state.json. "
+            "Sprawdź, czy plik znajduje się w repozytorium."
         )
 
-        st.session_state.cash += pnl
-        st.session_state.pnl += pnl
+    with open(STATE_FILE, "r", encoding="utf-8") as file:
+        state = json.load(file)
 
-        st.session_state.paper_history.append({
-            "Kierunek": direction,
-            "Wejście": position["entry"],
-            "Wyjście": exit_price,
-            "Wynik EUR": round(pnl, 2),
-            "Powód": "TAKE PROFIT" if hit_tp else "STOP LOSS"
-        })
+    required = [
+        "initial_cash",
+        "cash",
+        "realized_pnl",
+        "positions",
+        "history",
+        "last_processed",
+    ]
 
-        st.session_state.paper_position = None
+    for key in required:
+        if key not in state:
+            raise ValueError(f"Brak pola w paper_state.json: {key}")
 
-        st.warning("Pozycja zamknięta automatycznie.")
-        st.rerun()
+    return state
 
-# OTWIERANIE POZYCJI
 
-st.write("Sygnał modelu:", paper_signal["signal"])
+# =====================================
+# DANE RYNKOWE
+# =====================================
 
-if st.session_state.paper_position is None:
-
-    if paper_signal["signal"] in ["LONG", "SHORT"]:
-
-        if st.button("OTWÓRZ POZYCJĘ PAPER", type="primary"):
-
-            if paper_atr > 0 and risk_amount > 0:
-
-                stop_distance = max(
-                    paper_atr,
-                    paper_price * 0.001
-                )
-
-                stop_pct = stop_distance / paper_price
-
-                notional = min(
-                    st.session_state.cash * leverage,
-                    risk_amount / stop_pct
-                )
-
-                direction = paper_signal["signal"]
-
-                sign = 1 if direction == "LONG" else -1
-
-                st.session_state.paper_position = {
-                    "direction": direction,
-                    "entry": paper_price,
-                    "stop": paper_price - sign * stop_distance,
-                    "target": paper_price + sign * stop_distance * 2,
-                    "notional": notional
-                }
-
-                st.rerun()
-
-    else:
-        st.info("WAIT — brak potwierdzonego wejścia.")
-
-# AKTUALNA POZYCJA
-
-position = st.session_state.paper_position
-
-if position is not None:
-
-    st.subheader("Aktywna pozycja")
-
-    st.write("Kierunek:", position["direction"])
-    st.write("Cena wejścia:", position["entry"])
-    st.write("Stop Loss:", position["stop"])
-    st.write("Take Profit:", position["target"])
-    st.write("Wartość pozycji:", f"{position['notional']:.2f} €")
-
-    sign = 1 if position["direction"] == "LONG" else -1
-
-    unrealized = (
-        position["notional"]
-        * sign
-        * (paper_price - position["entry"])
-        / position["entry"]
+@st.cache_data(ttl=60, show_spinner=False)
+def get_market_data(symbol):
+    df = fetch_klines(
+        symbol,
+        interval=INTERVAL,
+        limit=CANDLE_LIMIT,
     )
 
-    st.metric("Wynik otwartej pozycji", f"{unrealized:+.2f} €")
+    if df is None or len(df) < 250:
+        raise ValueError(f"{symbol}: za mało danych.")
 
-    if st.button("ZAMKNIJ POZYCJĘ PAPER"):
+    # Pomijamy potencjalnie otwartą świecę.
+    closed = df.iloc[:-1].copy().reset_index(drop=True)
 
-        pnl = unrealized
+    indicators = calculate_indicators(closed)
+    closed["atr"] = indicators["atr"]
 
-        st.session_state.cash += pnl
-        st.session_state.pnl += pnl
+    returns = build_horizon_returns(
+        closed,
+        horizon_minutes=HORIZON,
+    )
 
-        st.session_state.paper_history.append({
-            "Kierunek": position["direction"],
-            "Wejście": position["entry"],
-            "Wyjście": paper_price,
-            "Wynik EUR": round(pnl, 2),
-            "Powód": "MANUAL"
+    model = fit_evt_tails(
+        returns,
+        quantile=EVT_QUANTILE,
+    )
+
+    signal = generate_hybrid_signal(closed, model)
+
+    last = closed.iloc[-1]
+
+    return {
+        "df": closed,
+        "price": float(last["close"]),
+        "atr": float(last["atr"]),
+        "rsi": float(signal.get("rsi", 0.0)),
+        "signal": signal.get("signal", "WAIT"),
+        "reason": signal.get("reason", ""),
+        "model": model,
+        "last_candle": str(last["open_time"]),
+    }
+
+
+# =====================================
+# PORTFEL
+# =====================================
+
+def calculate_equity(state, prices):
+    equity = float(state["cash"])
+
+    for symbol, position in state["positions"].items():
+        mark_price = prices.get(
+            symbol,
+            float(position["entry"]),
+        )
+
+        equity += float(position["quantity"]) * mark_price
+
+    return equity
+
+
+# =====================================
+# NAGŁÓWEK
+# =====================================
+
+st.title("₿ QUANT EXTREME AI")
+st.caption(
+    "PAPER RESEARCH MODE • BTC / ETH / SOL • "
+    "Bez prawdziwych zleceń"
+)
+
+st.caption(
+    "Czas lokalny: "
+    + datetime.now(
+        ZoneInfo("Europe/Berlin")
+    ).strftime("%Y-%m-%d %H:%M:%S")
+)
+
+st_autorefresh(
+    interval=REFRESH_INTERVAL,
+    key="quant_dashboard_refresh",
+)
+
+# =====================================
+# PORTFEL — ODCZYT Z PAPER ENGINE
+# =====================================
+
+try:
+    state = load_portfolio()
+except Exception as error:
+    st.error(f"Błąd odczytu portfela: {error}")
+    st.info(
+        "Dashboard odczytuje plik paper_state.json. "
+        "Nie tworzy własnego portfela."
+    )
+    st.stop()
+
+
+prices = {}
+market_results = {}
+market_errors = {}
+
+with st.spinner("Pobieram dane rynkowe..."):
+    for symbol in SYMBOLS:
+        try:
+            market_results[symbol] = get_market_data(symbol)
+            prices[symbol] = market_results[symbol]["price"]
+        except Exception as error:
+            market_errors[symbol] = str(error)
+
+
+equity = calculate_equity(state, prices)
+
+initial_cash = float(state["initial_cash"])
+cash = float(state["cash"])
+realized_pnl = float(state["realized_pnl"])
+total_pnl = equity - initial_cash
+
+open_positions = state["positions"]
+history = state["history"]
+
+
+# =====================================
+# GŁÓWNE METRYKI
+# =====================================
+
+st.header("Portfel PAPER")
+
+c1, c2, c3, c4 = st.columns(4)
+
+c1.metric(
+    "Kapitał początkowy",
+    f"{initial_cash:,.2f} €",
+)
+
+c2.metric(
+    "Wartość portfela",
+    f"{equity:,.2f} €",
+    f"{total_pnl:+,.2f} €",
+)
+
+c3.metric(
+    "Gotówka",
+    f"{cash:,.2f} €",
+)
+
+c4.metric(
+    "Zrealizowany PnL",
+    f"{realized_pnl:+,.2f} €",
+)
+
+c5, c6, c7 = st.columns(3)
+
+c5.metric(
+    "Otwarte pozycje",
+    len(open_positions),
+)
+
+c6.metric(
+    "Zamknięte transakcje",
+    len(history),
+)
+
+c7.metric(
+    "Ryzyko na transakcję",
+    "1%",
+)
+
+st.caption(
+    "Wartość portfela uwzględnia gotówkę i wycenę "
+    "otwartych pozycji według ostatnich dostępnych cen."
+)
+
+
+# =====================================
+# STATUS SILNIKA
+# =====================================
+
+st.divider()
+st.header("Sygnały rynkowe")
+
+rows = []
+
+for symbol in SYMBOLS:
+    if symbol in market_results:
+        market = market_results[symbol]
+
+        rows.append({
+            "Rynek": symbol,
+            "Cena": market["price"],
+            "Sygnał": market["signal"],
+            "RSI": market["rsi"],
+            "ATR": market["atr"],
+            "Ostatnia świeca": market["last_candle"],
         })
 
-        st.session_state.paper_position = None
-        st.rerun()
+    else:
+        rows.append({
+            "Rynek": symbol,
+            "Cena": None,
+            "Sygnał": "ERROR",
+            "RSI": None,
+            "ATR": None,
+            "Ostatnia świeca": market_errors.get(symbol, ""),
+        })
 
-# HISTORIA
+signals_df = pd.DataFrame(rows)
 
-st.subheader("Historia transakcji")
-
-st.metric(
-    "Kapitał wirtualny",
-    f"{st.session_state.cash:.2f} €"
+st.dataframe(
+    signals_df,
+    use_container_width=True,
+    hide_index=True,
 )
 
-st.metric(
-    "Łączny wynik",
-    f"{st.session_state.pnl:+.2f} €"
-)
+for symbol, error in market_errors.items():
+    st.warning(f"{symbol}: {error}")
 
-if st.session_state.paper_history:
+
+# =====================================
+# AKTYWNE POZYCJE
+# =====================================
+
+st.divider()
+st.header("Aktywne pozycje")
+
+if open_positions:
+    position_rows = []
+
+    for symbol, position in open_positions.items():
+        current_price = prices.get(
+            symbol,
+            float(position["entry"]),
+        )
+
+        quantity = float(position["quantity"])
+        entry = float(position["entry"])
+
+        unrealized = (current_price - entry) * quantity
+
+        position_rows.append({
+            "Rynek": symbol,
+            "Kierunek": position["direction"],
+            "Wejście": entry,
+            "Aktualna cena": current_price,
+            "Stop Loss": position["stop"],
+            "Take Profit": position["target"],
+            "Ilość": quantity,
+            "Wynik niezrealizowany": unrealized,
+        })
+
     st.dataframe(
-        pd.DataFrame(st.session_state.paper_history),
-        use_container_width=True
-    ) 
+        pd.DataFrame(position_rows),
+        use_container_width=True,
+        hide_index=True,
+    )
 else:
-    st.info("Brak zakończonych transakcji.")
+    st.info("Brak otwartych pozycji PAPER.")
+
+
+# =====================================
+# HISTORIA TRANSAKCJI
+# =====================================
+
+st.divider()
+st.header("Historia transakcji")
+
+if history:
+    history_df = pd.DataFrame(history)
+
+    st.dataframe(
+        history_df.sort_values(
+            "exit_time",
+            ascending=False,
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+else:
+    st.info("Nie ma jeszcze zamkniętych transakcji.")
+
+
+# =====================================
+# WYKRES BTC
+# =====================================
+
+st.divider()
+st.header("BTC/USDT — wykres 1 min")
+
+if "BTCUSDT" in market_results:
+    chart_df = market_results["BTCUSDT"]["df"].copy()
+
+    chart_df["open_time"] = pd.to_datetime(
+        chart_df["open_time"],
+        utc=True,
+        errors="coerce",
+    )
+
+    for column in ["open", "high", "low", "close"]:
+        chart_df[column] = pd.to_numeric(
+            chart_df[column],
+            errors="coerce",
+        )
+
+    chart_df = (
+        chart_df.dropna(
+            subset=[
+                "open_time",
+                "open",
+                "high",
+                "low",
+                "close",
+            ]
+        )
+        .sort_values("open_time")
+        .drop_duplicates("open_time")
+        .reset_index(drop=True)
+    )
+
+    if len(chart_df) >= 2:
+        fig = go.Figure()
+
+        fig.add_trace(
+            go.Candlestick(
+                x=chart_df["open_time"],
+                open=chart_df["open"],
+                high=chart_df["high"],
+                low=chart_df["low"],
+                close=chart_df["close"],
+                name="BTC/USDT",
+            )
+        )
+
+        fig.update_layout(
+            template="plotly_dark",
+            height=500,
+            margin=dict(l=10, r=10, t=30, b=10),
+            xaxis_title="Czas",
+            yaxis_title="Cena USDT",
+            xaxis_rangeslider_visible=False,
+            showlegend=False,
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            config={
+                "displayModeBar": True,
+                "scrollZoom": True,
+            },
+        )
+    else:
+        st.warning("Za mało danych do wykresu BTC.")
+else:
+    st.warning("Nie udało się pobrać danych BTC.")
+
+
+# =====================================
+# DIAGNOSTYKA EVT
+# =====================================
+
+st.divider()
+st.header("Diagnostyka EVT / GPD")
+
+if "BTCUSDT" in market_results:
+    model = market_results["BTCUSDT"]["model"]
+
+    left, right = st.columns(2)
+
+    with left:
+        st.markdown("**Ogon wzrostowy BTC**")
+        st.write(
+            f"Próg: {model['upper_threshold'] * 100:.4f}%"
+        )
+        st.json(model["upper_gpd"])
+
+    with right:
+        st.markdown("**Ogon spadkowy BTC**")
+        st.write(
+            f"Próg: {-model['lower_loss_threshold'] * 100:.4f}%"
+        )
+        st.json(model["lower_gpd"])
+
+    st.write(
+        f"Liczba obserwacji: {model['sample_size']}"
+    )
+
+
+# =====================================
+# INFORMACJE O ZAPISIE
+# =====================================
+
+st.divider()
+st.header("Synchronizacja portfela")
+
+st.write(
+    "**Ostatni zapis silnika:**",
+    state.get("updated_at", "Brak informacji"),
+)
+
+st.write(
+    "**Ostatnie przetworzone świece:**"
+)
+
+st.json(state["last_processed"])
+
+st.caption(
+    "Dashboard jest tylko do odczytu. "
+    "Pozycjami zarządza paper_engine.py uruchamiany przez GitHub Actions. "
+    "Dane portfela pochodzą z paper_state.json."
+)
+
+st.warning(
+    "To symulator badawczy. Wyniki historyczne i sygnały modelu "
+    "nie gwarantują zysku. Nie są składane prawdziwe zlecenia."
+)
+
+st.caption(
+    "Ostatnie odświeżenie: "
+    + datetime.now(timezone.utc).strftime(
+        "%Y-%m-%d %H:%M:%S UTC"
+    )
+)

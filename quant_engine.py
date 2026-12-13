@@ -1,3 +1,4 @@
+
 import requests
 import numpy as np
 import pandas as pd
@@ -43,35 +44,66 @@ def fetch_klines(symbol="BTCUSDT", interval="1m", limit=720):
             "pair": PAIR_MAP[symbol],
             "interval": INTERVAL_MAP[interval],
         },
-        timeout=20,
-        headers={"User-Agent": "QuantExtremeAI/2.0"},
+        timeout=30,
+        headers={"User-Agent": "QuantExtremeAI/3.0"},
     )
 
     response.raise_for_status()
-    payload = response.json()
 
-    if payload.get("error"):
-        raise ValueError(f"Kraken API error: {payload['error']}")
+    try:
+        payload = response.json()
+    except ValueError as error:
+        raise ValueError("Kraken returned invalid JSON") from error
 
-    result = payload.get("result", {})
+    errors = payload.get("error", [])
+
+    if errors:
+        raise ValueError(f"Kraken API error: {errors}")
+
+    result = payload.get("result")
+
+    if not isinstance(result, dict):
+        raise ValueError("Kraken returned invalid result")
 
     pair_key = next(
-        (key for key in result if key != "last"),
+        (
+            key for key, value in result.items()
+            if key != "last" and isinstance(value, list)
+        ),
         None,
     )
 
     if pair_key is None:
-        raise ValueError("No market data returned by Kraken")
+        raise ValueError(
+            f"No candle data for {symbol}. "
+            f"Returned keys: {list(result.keys())}"
+        )
+
+    rows = result[pair_key]
+
+    if not rows:
+        raise ValueError(f"Kraken returned empty candles for {symbol}")
 
     columns = [
-        "open_time", "open", "high", "low",
-        "close", "vwap", "volume", "trades",
+        "open_time",
+        "open",
+        "high",
+        "low",
+        "close",
+        "vwap",
+        "volume",
+        "trades",
     ]
 
-    df = pd.DataFrame(result[pair_key], columns=columns)
+    df = pd.DataFrame(rows)
 
-    if df.empty:
-        raise ValueError("Empty market data")
+    if df.shape[1] < 8:
+        raise ValueError(
+            f"Invalid candle format: expected 8 columns, got {df.shape[1]}"
+        )
+
+    df = df.iloc[:, :8].copy()
+    df.columns = columns
 
     df["open_time"] = pd.to_datetime(
         pd.to_numeric(df["open_time"], errors="coerce"),
@@ -79,11 +111,26 @@ def fetch_klines(symbol="BTCUSDT", interval="1m", limit=720):
         utc=True,
     )
 
-    for col in ["open", "high", "low", "close", "volume"]:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
+    numeric_columns = [
+        "open", "high", "low", "close",
+        "vwap", "volume", "trades",
+    ]
+
+    for column in numeric_columns:
+        df[column] = pd.to_numeric(
+            df[column],
+            errors="coerce",
+        )
 
     df = df.dropna(
-        subset=["open_time", "open", "high", "low", "close", "volume"]
+        subset=[
+            "open_time",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+        ]
     )
 
     df = df[
@@ -97,11 +144,24 @@ def fetch_klines(symbol="BTCUSDT", interval="1m", limit=720):
         .reset_index(drop=True)
     )
 
-    if len(df) < 60:
-        raise ValueError("Insufficient valid market candles")
+    if len(df) < 2:
+        raise ValueError(
+            f"Only {len(df)} valid candles received for {symbol}"
+        )
 
-    if (df[["open", "high", "low", "close"]] <= 0).any().any():
+    prices = df[["open", "high", "low", "close"]]
+
+    if (prices <= 0).any().any():
         raise ValueError("Invalid non-positive market prices")
+
+    if not np.isfinite(prices.to_numpy()).all():
+        raise ValueError("Market data contains invalid prices")
+
+    print(
+        f"KRAKEN OK | {symbol} | "
+        f"candles={len(df)} | "
+        f"latest={df.iloc[-1]['open_time']}"
+    )
 
     return df
 
@@ -110,7 +170,10 @@ def build_horizon_returns(candles, horizon_minutes=5):
     if horizon_minutes < 1:
         raise ValueError("Horizon must be at least 1 candle")
 
-    close = pd.to_numeric(candles["close"], errors="coerce")
+    close = pd.to_numeric(
+        candles["close"],
+        errors="coerce",
+    )
 
     returns = np.log(
         close / close.shift(horizon_minutes)
@@ -166,27 +229,34 @@ def _fit_one_tail(exceedances):
 
 def fit_evt_tails(returns, quantile=0.95):
     if not 0.90 <= quantile <= 0.99:
-        raise ValueError("EVT quantile must be between 0.90 and 0.99")
+        raise ValueError(
+            "EVT quantile must be between 0.90 and 0.99"
+        )
 
-    r = pd.Series(returns).replace(
-        [np.inf, -np.inf], np.nan
-    ).dropna().astype(float)
+    r = (
+        pd.Series(returns)
+        .replace([np.inf, -np.inf], np.nan)
+        .dropna()
+        .astype(float)
+    )
 
     if len(r) < 200:
-        raise ValueError("Need at least 200 returns for EVT fitting")
+        raise ValueError(
+            f"Need at least 200 returns for EVT fitting; got {len(r)}"
+        )
 
     upper_threshold = float(r.quantile(quantile))
 
     losses = -r
     lower_threshold = float(losses.quantile(quantile))
 
-    upper_exceedances = r[
-        r > upper_threshold
-    ] - upper_threshold
+    upper_exceedances = (
+        r[r > upper_threshold] - upper_threshold
+    )
 
-    lower_exceedances = losses[
-        losses > lower_threshold
-    ] - lower_threshold
+    lower_exceedances = (
+        losses[losses > lower_threshold] - lower_threshold
+    )
 
     return {
         "sample_size": int(len(r)),
@@ -201,40 +271,46 @@ def fit_evt_tails(returns, quantile=0.95):
 def calculate_indicators(df):
     data = df.copy()
 
-    required_columns = ["close", "high", "low"]
+    for column in ["close", "high", "low"]:
+        if column not in data.columns:
+            raise ValueError(f"Missing column: {column}")
 
-    for col in required_columns:
-        if col not in data.columns:
-            raise ValueError(f"Missing column: {col}")
+        data[column] = pd.to_numeric(
+            data[column],
+            errors="coerce",
+        )
 
-        data[col] = pd.to_numeric(
-            data[col], errors="coerce"
+    data = data.dropna(
+        subset=["close", "high", "low"]
+    ).copy()
+
+    if len(data) < 60:
+        raise ValueError(
+            f"At least 60 candles are required; got {len(data)}"
         )
 
     close = data["close"]
     high = data["high"]
     low = data["low"]
 
-    if len(data) < 60:
-        raise ValueError("At least 60 candles are required")
-
     if (close <= 0).any():
         raise ValueError("Invalid closing prices")
 
-    # EMA
     data["ema_9"] = close.ewm(
-        span=9, adjust=False
+        span=9,
+        adjust=False,
     ).mean()
 
     data["ema_21"] = close.ewm(
-        span=21, adjust=False
+        span=21,
+        adjust=False,
     ).mean()
 
     data["ema_50"] = close.ewm(
-        span=50, adjust=False
+        span=50,
+        adjust=False,
     ).mean()
 
-    # RSI
     delta = close.diff()
 
     gain = delta.clip(lower=0)
@@ -271,22 +347,23 @@ def calculate_indicators(df):
         "rsi",
     ] = 50
 
-    # MACD
     ema12 = close.ewm(
-        span=12, adjust=False
+        span=12,
+        adjust=False,
     ).mean()
 
     ema26 = close.ewm(
-        span=26, adjust=False
+        span=26,
+        adjust=False,
     ).mean()
 
     data["macd"] = ema12 - ema26
 
     data["macd_signal"] = data["macd"].ewm(
-        span=9, adjust=False
+        span=9,
+        adjust=False,
     ).mean()
 
-    # ATR
     previous_close = close.shift(1)
 
     true_range = pd.concat(

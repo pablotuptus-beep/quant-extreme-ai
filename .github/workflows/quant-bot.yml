@@ -21,12 +21,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: true
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -39,6 +40,7 @@ jobs:
         run: |
           if [ -f paper_state.json ]; then
             echo "Existing portfolio found."
+            python -c "import json; s=json.load(open('paper_state.json')); print('Capital:', s.get('initial_cash')); print('Cash:', s.get('cash'))"
           else
             echo "No portfolio found. Initial capital will be 500 EUR."
           fi
@@ -50,22 +52,63 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
         run: python bot.py
 
-      - name: Save portfolio
+      - name: Save portfolio safely
+        env:
+          BRANCH: ${{ github.ref_name }}
         run: |
-          if [ -f paper_state.json ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          set -e
 
-            git add paper_state.json
-
-            if ! git diff --cached --quiet; then
-              git commit -m "Update PAPER portfolio state"
-              git push
-            else
-              echo "Portfolio unchanged."
-            fi
-          else
+          if [ ! -f paper_state.json ]; then
             echo "ERROR: paper_state.json not found."
             exit 1
           fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add paper_state.json
+
+          if git diff --cached --quiet; then
+            echo "Portfolio unchanged."
+            exit 0
+          fi
+
+          git commit -m "Update PAPER portfolio state"
+
+          SUCCESS=0
+
+          for ATTEMPT in 1 2 3 4 5; do
+            echo "Push attempt $ATTEMPT of 5"
+
+            git fetch origin \
+              "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
+
+            if ! git rebase "origin/${BRANCH}"; then
+              echo "ERROR: Rebase conflict detected."
+              echo "Portfolio was NOT force-pushed."
+              git rebase --abort || true
+              exit 1
+            fi
+
+            if git push origin "HEAD:${BRANCH}"; then
+              echo "Portfolio successfully saved."
+              SUCCESS=1
+              break
+            fi
+
+            echo "Push rejected. Retrying..."
+            sleep 3
+          done
+
+          if [ "$SUCCESS" -ne 1 ]; then
+            echo "ERROR: Could not save portfolio after 5 attempts."
+            exit 1
+          fi
+
+      - name: Verify portfolio
+        run: |
+          git fetch origin "${GITHUB_REF_NAME}"
+          git show "origin/${GITHUB_REF_NAME}:paper_state.json" > /tmp/verified_state.json
+
+          python -c "import json; s=json.load(open('/tmp/verified_state.json')); print('Verified capital:', s.get('initial_cash')); print('Verified cash:', s.get('cash')); print('Verified positions:', len(s.get('positions', {}))); print('Verified trades:', len(s.get('history', [])))"
 

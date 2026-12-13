@@ -31,7 +31,7 @@ STOP_ATR_MULTIPLIER = 1.0
 TARGET_R_MULTIPLIER = 2.0
 
 MAX_POSITIONS = 3
-FEE_RATE = 0.001  # 0,1% na każdą stronę
+FEE_RATE = 0.001
 
 
 def now_utc():
@@ -40,7 +40,7 @@ def now_utc():
 
 def default_state():
     return {
-        "version": 1,
+        "version": 2,
         "initial_cash": INITIAL_CASH,
         "cash": INITIAL_CASH,
         "realized_pnl": 0.0,
@@ -70,6 +70,16 @@ def load_state():
     for key in required:
         if key not in state:
             raise ValueError(f"Missing state field: {key}")
+
+    if not isinstance(state["positions"], dict):
+        raise ValueError("Invalid positions data")
+
+    if not isinstance(state["history"], list):
+        raise ValueError("Invalid history data")
+
+    state.setdefault("initial_cash", INITIAL_CASH)
+    state.setdefault("created_at", now_utc())
+    state["version"] = 2
 
     return state
 
@@ -106,14 +116,11 @@ def analyze_symbol(symbol):
     if df is None or len(df) < 250:
         raise ValueError(f"{symbol}: insufficient market data")
 
-    # Kraken's final candle may still be open.
+    # Pomijamy ostatnią, potencjalnie otwartą świecę.
     closed = df.iloc[:-1].copy().reset_index(drop=True)
 
     if len(closed) < 250:
         raise ValueError(f"{symbol}: insufficient closed candles")
-
-    candle = closed.iloc[-1]
-    candle_time = pd.Timestamp(candle["open_time"]).isoformat()
 
     returns = build_horizon_returns(
         closed,
@@ -128,17 +135,16 @@ def analyze_symbol(symbol):
     signal = generate_hybrid_signal(closed, model)
 
     indicators = calculate_indicators(closed)
-    atr = float(indicators["atr"].iloc[-1])
+    closed["atr"] = indicators["atr"]
+
+    last = closed.iloc[-1]
 
     return {
-        "time": candle_time,
-        "open": float(candle["open"]),
-        "high": float(candle["high"]),
-        "low": float(candle["low"]),
-        "close": float(candle["close"]),
-        "atr": atr,
+        "df": closed,
         "signal": signal.get("signal", "WAIT"),
         "reason": signal.get("reason", ""),
+        "price": float(last["close"]),
+        "atr": float(last["atr"]),
         "rsi": float(signal.get("rsi", 0.0)),
     }
 
@@ -148,13 +154,15 @@ def close_position(state, symbol, position, exit_price, reason):
     quantity = position["quantity"]
 
     gross_pnl = (exit_price - entry) * quantity
+
     exit_fee = exit_price * quantity * FEE_RATE
-    pnl = gross_pnl - exit_fee
+    entry_fee = position["entry_fee"]
+
+    net_pnl = gross_pnl - entry_fee - exit_fee
 
     proceeds = exit_price * quantity - exit_fee
-
     state["cash"] += proceeds
-    state["realized_pnl"] += pnl
+    state["realized_pnl"] += net_pnl
 
     state["history"].append({
         "symbol": symbol,
@@ -164,82 +172,69 @@ def close_position(state, symbol, position, exit_price, reason):
         "entry": round(entry, 8),
         "exit": round(exit_price, 8),
         "quantity": round(quantity, 10),
-        "pnl_eur": round(pnl, 4),
+        "gross_pnl_eur": round(gross_pnl, 4),
+        "pnl_eur": round(net_pnl, 4),
         "reason": reason,
-        "fees_eur": round(position["entry_fee"] + exit_fee, 4),
+        "fees_eur": round(entry_fee + exit_fee, 4),
     })
 
     del state["positions"][symbol]
 
     print(
-        f"CLOSE {symbol}: {reason}, "
-        f"PnL={pnl:.2f} EUR"
+        f"CLOSE {symbol}: {reason} | "
+        f"net PnL={net_pnl:.2f} EUR"
     )
 
 
-def process_symbol(state, symbol):
-    market = analyze_symbol(symbol)
+def check_position_candle(state, symbol, position, candle):
+    low = float(candle["low"])
+    high = float(candle["high"])
+    open_price = float(candle["open"])
 
-    candle_time = market["time"]
+    hit_sl = low <= position["stop"]
+    hit_tp = high >= position["target"]
 
-    if state["last_processed"].get(symbol) == candle_time:
-        print(f"{symbol}: candle already processed")
-        return
+    # Konserwatywnie SL ma pierwszeństwo.
+    if hit_sl:
+        exit_price = position["stop"]
 
-    state["last_processed"][symbol] = candle_time
+        if open_price < position["stop"]:
+            exit_price = open_price
 
-    price = market["close"]
-    high = market["high"]
-    low = market["low"]
-    atr = market["atr"]
+        close_position(
+            state, symbol, position,
+            exit_price, "STOP LOSS"
+        )
+        return True
 
-    print(
-        f"{symbol}: {market['signal']} | "
-        f"price={price:.8f} | RSI={market['rsi']:.2f}"
-    )
+    if hit_tp:
+        exit_price = position["target"]
 
-    position = state["positions"].get(symbol)
+        close_position(
+            state, symbol, position,
+            exit_price, "TAKE PROFIT"
+        )
+        return True
 
-    # Check an existing position first.
-    if position is not None:
-        hit_sl = low <= position["stop"]
-        hit_tp = high >= position["target"]
+    return False
 
-        # Conservative assumption if both levels were touched
-        # inside the same candle: stop loss is considered first.
-        if hit_sl:
-            close_position(
-                state,
-                symbol,
-                position,
-                position["stop"],
-                "STOP LOSS",
-            )
-        elif hit_tp:
-            close_position(
-                state,
-                symbol,
-                position,
-                position["target"],
-                "TAKE PROFIT",
-            )
 
-        return
-
-    # Spot PAPER: LONG only.
-    if market["signal"] != "LONG":
-        return
-
-    if atr <= 0 or price <= 0:
-        print(f"{symbol}: invalid price or ATR")
+def open_position(state, symbol, price, atr, candle_time):
+    if price <= 0 or atr <= 0:
         return
 
     if len(state["positions"]) >= MAX_POSITIONS:
-        print("Maximum number of open positions reached")
+        return
+
+    if symbol in state["positions"]:
         return
 
     risk_budget = state["cash"] * RISK_PERCENT / 100.0
-    stop_distance = max(atr * STOP_ATR_MULTIPLIER, price * 0.001)
+
+    stop_distance = max(
+        atr * STOP_ATR_MULTIPLIER,
+        price * 0.001,
+    )
 
     stop = price - stop_distance
     target = price + stop_distance * TARGET_R_MULTIPLIER
@@ -247,8 +242,15 @@ def process_symbol(state, symbol):
     if stop <= 0:
         return
 
-    # Quantity is limited by both the risk budget and available cash.
-    quantity_by_risk = risk_budget / stop_distance
+    # Ryzyko obejmuje stratę cenową i obie prowizje.
+    risk_per_unit = (
+        stop_distance
+        + price * FEE_RATE
+        + stop * FEE_RATE
+    )
+
+    quantity_by_risk = risk_budget / risk_per_unit
+
     quantity_by_cash = state["cash"] / (
         price * (1 + FEE_RATE)
     )
@@ -279,28 +281,133 @@ def process_symbol(state, symbol):
     }
 
     print(
-        f"OPEN {symbol}: entry={price:.8f}, "
-        f"SL={stop:.8f}, TP={target:.8f}, "
+        f"OPEN {symbol}: "
+        f"entry={price:.8f} "
+        f"SL={stop:.8f} "
+        f"TP={target:.8f} "
         f"quantity={quantity:.8f}"
     )
+
+
+def process_symbol(state, symbol):
+    market = analyze_symbol(symbol)
+    df = market["df"]
+
+    last_processed = state["last_processed"].get(symbol)
+
+    if last_processed:
+        last_time = pd.Timestamp(last_processed)
+
+        if last_time.tzinfo is None:
+            last_time = last_time.tz_localize("UTC")
+        else:
+            last_time = last_time.tz_convert("UTC")
+
+        df = df[
+            pd.to_datetime(df["open_time"], utc=True) > last_time
+        ].copy()
+
+    if df.empty:
+        print(f"{symbol}: no new candles")
+        return
+
+    print(
+        f"{symbol}: {market['signal']} | "
+        f"price={market['price']:.8f} | "
+        f"RSI={market['rsi']:.2f}"
+    )
+
+    had_position = symbol in state["positions"]
+
+    # Przetwarzamy wszystkie nowe świece dla istniejącej pozycji.
+    if had_position:
+        position = state["positions"][symbol]
+
+        for _, candle in df.iterrows():
+            candle_time = pd.Timestamp(candle["open_time"]).isoformat()
+
+            if candle_time <= position["entry_time"]:
+                continue
+
+            closed = check_position_candle(
+                state,
+                symbol,
+                position,
+                candle,
+            )
+
+            if closed:
+                break
+
+        # Nie otwieramy ponownie pozycji w tej samej serii
+        # pominiętych świec.
+    else:
+        # Nowe wejście tylko na ostatniej zamkniętej świecy.
+        latest = df.iloc[-1]
+        latest_time = pd.Timestamp(latest["open_time"]).isoformat()
+
+        original_latest = market["df"].iloc[-1]
+        original_latest_time = pd.Timestamp(
+            original_latest["open_time"]
+        ).isoformat()
+
+        if latest_time == original_latest_time:
+            if market["signal"] == "LONG":
+                open_position(
+                    state,
+                    symbol,
+                    market["price"],
+                    market["atr"],
+                    latest_time,
+                )
+
+    latest_time = pd.Timestamp(
+        market["df"].iloc[-1]["open_time"]
+    ).isoformat()
+
+    state["last_processed"][symbol] = latest_time
+
+
+def portfolio_value(state, prices=None):
+    equity = state["cash"]
+
+    if prices is None:
+        prices = {}
+
+    for symbol, position in state["positions"].items():
+        mark_price = prices.get(symbol, position["entry"])
+        equity += position["quantity"] * mark_price
+
+    return equity
 
 
 def run():
     print("QUANT EXTREME AI — PAPER ENGINE START")
 
     state = load_state()
+    prices = {}
 
     for symbol in SYMBOLS:
         try:
             process_symbol(state, symbol)
+            prices[symbol] = fetch_klines(
+                symbol,
+                interval=INTERVAL,
+                limit=2,
+            )["close"].iloc[-1]
+
             save_state(state)
 
         except Exception as error:
             print(f"ERROR {symbol}: {error}")
 
+    equity = portfolio_value(state, prices)
+
     print("\nPAPER PORTFOLIO")
+    print(f"Initial cash: {state['initial_cash']:.2f} EUR")
     print(f"Cash: {state['cash']:.2f} EUR")
     print(f"Realized PnL: {state['realized_pnl']:.2f} EUR")
+    print(f"Equity: {equity:.2f} EUR")
     print(f"Open positions: {len(state['positions'])}")
 
     save_state(state)
@@ -310,3 +417,4 @@ def run():
 
 if __name__ == "__main__":
     run()
+

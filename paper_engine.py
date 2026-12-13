@@ -414,7 +414,11 @@ def run():
 
     print("PAPER ENGINE FINISHED")
 
+    save_state(state)
+    return state
+
 
 if __name__ == "__main__":
     run()
+
 

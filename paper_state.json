@@ -1,9 +1,20 @@
 {
   "version": 4,
   "initial_cash": 500.0,
-  "cash": 488.78226911644566,
+  "cash": 0.0,
   "realized_pnl": -11.38177900591956,
-  "positions": {},
+  "positions": {
+    "ETHUSDT": {
+      "direction": "LONG",
+      "entry": 1408.06,
+      "quantity": 0.3709488937468222,
+      "notional_eur": 488.2939751413044,
+      "entry_fee": 0.4882939751413044,
+      "stop": 1406.65194,
+      "target": 1410.87612,
+      "entry_time": "2026-12-17T10:05:00+00:00"
+    }
+  },
   "history": [
     {
       "symbol": "BTCUSDT",
@@ -133,17 +144,17 @@
     }
   ],
   "last_processed": {
-    "BTCUSDT": "2026-12-17T09:18:00+00:00",
-    "ETHUSDT": "2026-12-17T09:18:00+00:00",
-    "SOLUSDT": "2026-12-17T09:18:00+00:00"
+    "BTCUSDT": "2026-12-17T10:05:00+00:00",
+    "ETHUSDT": "2026-12-17T10:05:00+00:00",
+    "SOLUSDT": "2026-12-17T10:05:00+00:00"
   },
   "created_at": "2026-12-13T09:20:00.874134+00:00",
-  "updated_at": "2026-12-17T09:19:43.648886+00:00",
+  "updated_at": "2026-12-17T10:06:53.848885+00:00",
   "last_prices": {
-    "BTCUSDT": 44902.7,
-    "ETHUSDT": 1404.59,
-    "SOLUSDT": 56.29
+    "BTCUSDT": 45034.2,
+    "ETHUSDT": 1408.06,
+    "SOLUSDT": 56.38
   },
-  "last_fx": 0.9347716352894988,
+  "last_fx": 0.9348590232592925,
   "accounting_currency": "EUR"
 }

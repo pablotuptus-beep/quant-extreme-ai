@@ -2,17 +2,17 @@
   "version": 4,
   "initial_cash": 500.0,
   "cash": 0.0,
-  "realized_pnl": -21.81886742538627,
+  "realized_pnl": -21.819749690376923,
   "positions": {
-    "BTCUSDT": {
+    "ETHUSDT": {
       "direction": "LONG",
-      "entry": 46838.6,
-      "quantity": 0.010916970596754526,
-      "notional_eur": 479.24085868688576,
-      "entry_fee": 0.47924085868688576,
-      "stop": 46791.761399999996,
-      "target": 46932.2772,
-      "entry_time": "2026-12-19T18:51:00+00:00"
+      "entry": 1547.8,
+      "quantity": 0.3303621897813401,
+      "notional_eur": 479.31627047577626,
+      "entry_fee": 0.4793162704757763,
+      "stop": 1546.2522,
+      "target": 1550.8956,
+      "entry_time": "2026-12-19T19:24:00+00:00"
     }
   },
   "history": [
@@ -295,20 +295,34 @@
       "reason": "STOP LOSS",
       "fees_eur": 0.9609,
       "fx_usd_to_eur": 0.9378487625085579
+    },
+    {
+      "symbol": "BTCUSDT",
+      "direction": "LONG",
+      "entry_time": "2026-12-19T18:51:00+00:00",
+      "exit_time": "2026-12-19T19:25:26.660166+00:00",
+      "entry_usd": 46838.6,
+      "exit_usd": 46932.2772,
+      "quantity": 0.0109169706,
+      "gross_pnl_eur": 0.9586,
+      "pnl_eur": -0.0009,
+      "reason": "TAKE PROFIT",
+      "fees_eur": 0.9595,
+      "fx_usd_to_eur": 0.9373828271466067
     }
   ],
   "last_processed": {
-    "BTCUSDT": "2026-12-19T18:51:00+00:00",
-    "ETHUSDT": "2026-12-19T18:51:00+00:00",
-    "SOLUSDT": "2026-12-19T18:51:00+00:00"
+    "BTCUSDT": "2026-12-19T19:24:00+00:00",
+    "ETHUSDT": "2026-12-19T19:24:00+00:00",
+    "SOLUSDT": "2026-12-19T19:24:00+00:00"
   },
   "created_at": "2026-12-13T09:20:00.874134+00:00",
-  "updated_at": "2026-12-19T18:52:03.326150+00:00",
+  "updated_at": "2026-12-19T19:25:26.997205+00:00",
   "last_prices": {
-    "BTCUSDT": 46838.6,
-    "ETHUSDT": 1542.28,
-    "SOLUSDT": 59.62
+    "BTCUSDT": 46972.5,
+    "ETHUSDT": 1547.8,
+    "SOLUSDT": 59.86
   },
-  "last_fx": 0.9372334742307656,
+  "last_fx": 0.9373828271466067,
   "accounting_currency": "EUR"
 }

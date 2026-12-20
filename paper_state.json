@@ -2,17 +2,17 @@
   "version": 4,
   "initial_cash": 500.0,
   "cash": 0.0,
-  "realized_pnl": -26.12318645906214,
+  "realized_pnl": -27.548187665071037,
   "positions": {
-    "BTCUSDT": {
+    "ETHUSDT": {
       "direction": "LONG",
-      "entry": 46438.8,
-      "quantity": 0.010904923717797528,
-      "notional_eur": 475.1112428660411,
-      "entry_fee": 0.4751112428660411,
-      "stop": 46392.3612,
-      "target": 46531.6776,
-      "entry_time": "2026-12-20T11:24:00+00:00"
+      "entry": 1554.99,
+      "quantity": 0.3246929951022715,
+      "notional_eur": 473.7589239707251,
+      "entry_fee": 0.4737589239707251,
+      "stop": 1553.43501,
+      "target": 1558.09998,
+      "entry_time": "2026-12-20T12:32:00+00:00"
     }
   },
   "history": [
@@ -365,20 +365,34 @@
       "reason": "TAKE PROFIT",
       "fees_eur": 0.9512,
       "fx_usd_to_eur": 0.9380159087498124
+    },
+    {
+      "symbol": "BTCUSDT",
+      "direction": "LONG",
+      "entry_time": "2026-12-20T11:24:00+00:00",
+      "exit_time": "2026-12-20T12:33:23.953946+00:00",
+      "entry_usd": 46438.8,
+      "exit_usd": 46392.3612,
+      "quantity": 0.0109049237,
+      "gross_pnl_eur": -0.4752,
+      "pnl_eur": -1.425,
+      "reason": "STOP LOSS",
+      "fees_eur": 0.9498,
+      "fx_usd_to_eur": 0.9383327703336711
     }
   ],
   "last_processed": {
-    "BTCUSDT": "2026-12-20T11:55:00+00:00",
-    "ETHUSDT": "2026-12-20T11:55:00+00:00",
-    "SOLUSDT": "2026-12-20T11:55:00+00:00"
+    "BTCUSDT": "2026-12-20T12:32:00+00:00",
+    "ETHUSDT": "2026-12-20T12:32:00+00:00",
+    "SOLUSDT": "2026-12-20T12:32:00+00:00"
   },
   "created_at": "2026-12-13T09:20:00.874134+00:00",
-  "updated_at": "2026-12-20T11:56:03.920144+00:00",
+  "updated_at": "2026-12-20T12:33:24.176375+00:00",
   "last_prices": {
-    "BTCUSDT": 46485.0,
-    "ETHUSDT": 1550.28,
-    "SOLUSDT": 59.86
+    "BTCUSDT": 46546.2,
+    "ETHUSDT": 1554.99,
+    "SOLUSDT": 60.02
   },
-  "last_fx": 0.9383679903911119,
+  "last_fx": 0.9383327703336711,
   "accounting_currency": "EUR"
 }

@@ -1,18 +1,18 @@
 {
   "version": 4,
   "initial_cash": 500.0,
-  "cash": 5.684341886080802e-14,
-  "realized_pnl": -34.52160200984789,
+  "cash": 468.763126361565,
+  "realized_pnl": -33.830631373594024,
   "positions": {
-    "ETHUSDT": {
+    "BTCUSDT": {
       "direction": "LONG",
-      "entry": 1494.47,
-      "quantity": 0.33471721175349,
-      "notional_eur": 467.4299464091707,
-      "entry_fee": 0.46742994640917074,
-      "stop": 1491.869033341828,
-      "target": 1499.671933316344,
-      "entry_time": "2026-12-22T20:27:00+00:00"
+      "entry": 47289.3,
+      "quantity": 1.2846049252758053e-18,
+      "notional_eur": 5.678663222857944e-14,
+      "entry_fee": 5.678663222857944e-17,
+      "stop": 47162.97111084933,
+      "target": 47541.95777830135,
+      "entry_time": "2026-12-22T21:12:00+00:00"
     }
   },
   "history": [
@@ -463,20 +463,34 @@
       "reason": "STOP LOSS",
       "fees_eur": 0.9373,
       "fx_usd_to_eur": 0.9342738356612323
+    },
+    {
+      "symbol": "ETHUSDT",
+      "direction": "LONG",
+      "entry_time": "2026-12-22T20:27:00+00:00",
+      "exit_time": "2026-12-22T21:13:03.167728+00:00",
+      "entry_usd": 1494.47,
+      "exit_usd": 1499.67193332,
+      "quantity": 0.3347172118,
+      "gross_pnl_eur": 1.6276,
+      "pnl_eur": 0.691,
+      "reason": "TAKE PROFIT",
+      "fees_eur": 0.9367,
+      "fx_usd_to_eur": 0.9347891115764283
     }
   ],
   "last_processed": {
-    "BTCUSDT": "2026-12-22T20:27:00+00:00",
-    "ETHUSDT": "2026-12-22T20:27:00+00:00",
-    "SOLUSDT": "2026-12-22T20:27:00+00:00"
+    "BTCUSDT": "2026-12-22T21:12:00+00:00",
+    "ETHUSDT": "2026-12-22T21:12:00+00:00",
+    "SOLUSDT": "2026-12-22T21:12:00+00:00"
   },
   "created_at": "2026-12-13T09:20:00.874134+00:00",
-  "updated_at": "2026-12-22T20:28:50.818886+00:00",
+  "updated_at": "2026-12-22T21:13:03.413395+00:00",
   "last_prices": {
-    "BTCUSDT": 46115.8,
-    "ETHUSDT": 1494.47,
-    "SOLUSDT": 58.6
+    "BTCUSDT": 47289.3,
+    "ETHUSDT": 1528.81,
+    "SOLUSDT": 60.0
   },
-  "last_fx": 0.934439709949914,
+  "last_fx": 0.9347891115764283,
   "accounting_currency": "EUR"
 }

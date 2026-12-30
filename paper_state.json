@@ -2,17 +2,17 @@
   "version": 4,
   "initial_cash": 500.0,
   "cash": 0.0,
-  "realized_pnl": -55.50904909843482,
+  "realized_pnl": -55.33959469856377,
   "positions": {
-    "BTCUSDT": {
+    "ETHUSDT": {
       "direction": "LONG",
-      "entry": 49695.6,
-      "quantity": 0.009514139635550967,
-      "notional_eur": 446.27113337091816,
-      "entry_fee": 0.44627113337091817,
-      "stop": 49636.40761693858,
-      "target": 49813.98476612283,
-      "entry_time": "2026-12-30T23:03:00+00:00"
+      "entry": 1586.27,
+      "quantity": 0.29817766167288756,
+      "notional_eur": 446.40675700236073,
+      "entry_fee": 0.44640675700236077,
+      "stop": 1584.0333711066032,
+      "target": 1590.7432577867937,
+      "entry_time": "2026-12-30T23:38:00+00:00"
     }
   },
   "history": [
@@ -897,20 +897,34 @@
       "reason": "STOP LOSS",
       "fees_eur": 0.8947,
       "fx_usd_to_eur": 0.9440998479999245
+    },
+    {
+      "symbol": "BTCUSDT",
+      "direction": "LONG",
+      "entry_time": "2026-12-30T23:03:00+00:00",
+      "exit_time": "2026-12-30T23:39:08.967738+00:00",
+      "entry_usd": 49695.6,
+      "exit_usd": 49813.98476612,
+      "quantity": 0.0095141396,
+      "gross_pnl_eur": 1.063,
+      "pnl_eur": 0.1695,
+      "reason": "TAKE PROFIT",
+      "fees_eur": 0.8936,
+      "fx_usd_to_eur": 0.9437968949082157
     }
   ],
   "last_processed": {
-    "BTCUSDT": "2026-12-30T23:03:00+00:00",
-    "ETHUSDT": "2026-12-30T23:03:00+00:00",
-    "SOLUSDT": "2026-12-30T23:03:00+00:00"
+    "BTCUSDT": "2026-12-30T23:38:00+00:00",
+    "ETHUSDT": "2026-12-30T23:38:00+00:00",
+    "SOLUSDT": "2026-12-30T23:38:00+00:00"
   },
   "created_at": "2026-12-13T09:20:00.874134+00:00",
-  "updated_at": "2026-12-30T23:04:10.772320+00:00",
+  "updated_at": "2026-12-30T23:39:09.404781+00:00",
   "last_prices": {
-    "BTCUSDT": 49695.6,
-    "ETHUSDT": 1582.38,
-    "SOLUSDT": 59.95
+    "BTCUSDT": 49889.6,
+    "ETHUSDT": 1586.27,
+    "SOLUSDT": 60.11
   },
-  "last_fx": 0.9438681604953421,
+  "last_fx": 0.9437968949082157,
   "accounting_currency": "EUR"
 }
